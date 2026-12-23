@@ -26,6 +26,10 @@ class MainActivity : AppCompatActivity() {
     private var architectLoaded = false
     private var qwenLoaded = false
 
+    // Для отслеживания стабильности ответа
+    private var lastAnswerText: String = ""
+    private var stableCount: Int = 0
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -156,6 +160,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun sendToWebView(target: WebView, prompt: String, callbackId: String, callbackName: String) {
         runOnUiThread {
+            lastAnswerText = ""
+            stableCount = 0
             val js = buildSendJs(prompt)
             target.evaluateJavascript(js) { result ->
                 log("send result: $result")
@@ -192,7 +198,6 @@ class MainActivity : AppCompatActivity() {
                 if (!input) return 'no-input';
                 input.focus();
 
-                // Очистить текущее содержимое
                 if (input.tagName === 'TEXTAREA' || input.tagName === 'INPUT') {
                     input.value = '';
                     input.dispatchEvent(new Event('input', {bubbles: true}));
@@ -201,7 +206,6 @@ class MainActivity : AppCompatActivity() {
                     input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'deleteContentBackward'}));
                 }
 
-                // Вставка как реальный ввод
                 let inserted = false;
                 try {
                     inserted = document.execCommand('insertText', false, prompt);
@@ -215,7 +219,6 @@ class MainActivity : AppCompatActivity() {
                     } catch (e) {}
                 }
 
-                // Дополнительное событие input
                 input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: prompt}));
 
                 const clickSend = () => {
@@ -272,7 +275,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun waitForAnswer(target: WebView, callbackId: String, callbackName: String, attempt: Int) {
-        if (attempt > 240) {
+        if (attempt > 360) { // ~3 минуты
+            lastAnswerText = ""
+            stableCount = 0
             returnToUi(callbackId, "", "timeout", callbackName)
             return
         }
@@ -296,20 +301,57 @@ class MainActivity : AppCompatActivity() {
                         if (t.length > best.length) best = t;
                     }
                 }
-                return best;
+                const stopSelectors = [
+                    'button[aria-label*="Stop" i]',
+                    'button[aria-label*="Останов" i]',
+                    'button[data-testid*="stop" i]',
+                    'div[role="button"][aria-label*="Stop" i]'
+                ];
+                let generating = false;
+                for (const sel of stopSelectors) {
+                    try {
+                        const els = document.querySelectorAll(sel);
+                        for (const el of els) {
+                            if (el.offsetParent !== null && !el.disabled) {
+                                generating = true;
+                                break;
+                            }
+                        }
+                    } catch (e) {}
+                    if (generating) break;
+                }
+                return JSON.stringify({text: best, generating: generating});
             })();
         """.trimIndent()
 
         target.evaluateJavascript(js) { result ->
-            val text = decodeJsString(result)
-            if (text.length > 40 && !text.contains("Думает") && !text.contains("Thinking") && !text.contains("Поиск")) {
-                returnToUi(callbackId, text, "ok", callbackName)
-            } else {
-                runOnUiThread {
-                    uiWebView.postDelayed({
-                        waitForAnswer(target, callbackId, callbackName, attempt + 1)
-                    }, 500)
+            val raw = decodeJsString(result)
+            val json = try { JSONObject(raw) } catch (e: Exception) { null }
+            val text = json?.optString("text", "") ?: ""
+            val generating = json?.optBoolean("generating", false) ?: false
+
+            if (text.length > 40 && !generating && !text.contains("Думает") && !text.contains("Thinking")) {
+                if (text == lastAnswerText) {
+                    stableCount++
+                    if (stableCount >= 4) { // 2 секунды стабильности
+                        lastAnswerText = ""
+                        stableCount = 0
+                        returnToUi(callbackId, text, "ok", callbackName)
+                        return@evaluateJavascript
+                    }
+                } else {
+                    lastAnswerText = text
+                    stableCount = 0
                 }
+            } else {
+                lastAnswerText = text
+                stableCount = 0
+            }
+
+            runOnUiThread {
+                uiWebView.postDelayed({
+                    waitForAnswer(target, callbackId, callbackName, attempt + 1)
+                }, 500)
             }
         }
     }
