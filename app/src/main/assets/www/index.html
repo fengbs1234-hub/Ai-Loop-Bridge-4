@@ -172,6 +172,19 @@ function updateCodeViewer(code) {
   codeStats.textContent = `${lines} строк | ${chars} символов`;
 }
 
+function cleanArchitectAnswer(text) {
+  if (!text) return '';
+  let t = text.trim();
+  t = t.replace(/```[a-z]*\s*/gi, '').replace(/```/g, '');
+  t = t.replace(/^(вот|конечно|разумеется|хорошо)[^\n]*\n?/gi, '');
+  t = t.replace(/^#{1,6}\s*/gm, '');
+  t = t.replace(/^[-*]\s+/gm, '');
+  t = t.replace(/<[^>]+>/g, '');
+  t = t.replace(/\n{3,}/g, '\n\n').trim();
+  if (t.length > 1200) t = t.slice(0, 1200);
+  return t;
+}
+
 // ======================= BRIDGE =======================
 const pending = {};
 
@@ -266,6 +279,11 @@ async function startAutopilot() {
   btnStop.style.display = 'block';
 
   for (currentIteration = 1; currentIteration <= maxIterations && isRunning; currentIteration++) {
+    if (currentIteration > 1) {
+      log('Пауза 4 сек перед следующим кругом...', 'info');
+      await new Promise(r => setTimeout(r, 4000));
+    }
+
     log(`--- КРУГ ${currentIteration} ИЗ ${maxIterations} ---`, 'info');
 
     try {
@@ -273,20 +291,34 @@ async function startAutopilot() {
 
       let tzPrompt;
       if (currentIteration === 1) {
-        tzPrompt = `Ты архитектор. Составь краткое ТЗ для игры: "${userTask}". Только текст, без кода.`;
+        tzPrompt = `Ты — архитектор. Составь ТЗ для игры: "${userTask}".
+
+СТРОГИЕ ПРАВИЛА:
+- Ответь ТОЛЬКО текстом ТЗ.
+- Никаких приветствий, пояснений, markdown, списков, заголовков, кода, HTML.
+- Не пиши "Вот ТЗ:" или "Конечно".
+- Не используй символы * # - \` > и类似.
+- Максимум 600 символов.
+- Обычный текст, можно абзацами.`;
       } else {
-        tzPrompt = `Ты архитектор. Уже есть результат прошлого круга.
+        tzPrompt = `Ты — архитектор. Проанализируй прошлый результат и составь УЛУЧШЕННОЕ ТЗ.
 
 Задача: "${userTask}"
-Предыдущее ТЗ:
+Прошлое ТЗ:
 ${lastTZ}
-Предыдущий код (фрагмент до 3000 символов):
-${currentCode.slice(0, 3000)}
+Фрагмент прошлого кода:
+${currentCode.slice(0, 2500)}
 
-Проанализируй слабые места, баги и что можно улучшить. Составь УЛУЧШЕННОЕ ТЗ для следующего круга. Только текст, без кода.`;
+СТРОГИЕ ПРАВИЛА:
+- Ответь ТОЛЬКО текстом улучшенного ТЗ.
+- Никаких приветствий, пояснений, markdown, списков, заголовков, кода, HTML.
+- Не пиши "Вот ТЗ:" или "Конечно".
+- Максимум 600 символов.
+- Обычный текст, можно абзацами.`;
       }
 
-      const tz = await sendToArchitect(tzPrompt);
+      const tzRaw = await sendToArchitect(tzPrompt);
+      const tz = cleanArchitectAnswer(tzRaw);
       lastTZ = tz;
       log('ТЗ получено (' + tz.length + ' симв.)', 'success');
 
