@@ -41,7 +41,7 @@ class MainActivity : AppCompatActivity() {
         uiWebView.addJavascriptInterface(Bridge(), "AndroidBridge")
         uiWebView.loadUrl("file:///android_asset/www/index.html")
 
-        // Architect WebView (Gemini)
+        // Architect WebView — Google AI Mode (режим ИИ в поиске Google)
         architectWebView = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
             visibility = View.GONE
@@ -56,7 +56,7 @@ class MainActivity : AppCompatActivity() {
                 log("Architect error: ${error?.description}")
             }
         }
-        architectWebView.loadUrl("https://gemini.google.com")
+        architectWebView.loadUrl("https://www.google.com/search?udm=50")
 
         // Qwen WebView
         qwenWebView = WebView(this).apply {
@@ -81,7 +81,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(-1, -2)
         }
         val btnUi = Button(this).apply { text = "UI"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
-        val btnArch = Button(this).apply { text = "Gemini"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        val btnArch = Button(this).apply { text = "Google AI"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
         val btnQwen = Button(this).apply { text = "Qwen"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
 
         btnUi.setOnClickListener { showWebView("ui") }
@@ -178,6 +178,8 @@ class MainActivity : AppCompatActivity() {
             (function() {
                 const prompt = $quotedPrompt;
                 const selectors = [
+                    'textarea[name="q"]',
+                    'input[name="q"]',
                     'textarea',
                     '[contenteditable="true"]',
                     'div[role="textbox"]',
@@ -202,8 +204,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 const btnSelectors = [
                     'button[type="submit"]',
-                    'button[aria-label*="Send"]',
-                    'button[aria-label*="Отправить"]',
+                    'button[aria-label="Search"]',
+                    'button[aria-label*="Search"]',
+                    'button[aria-label*="Поиск"]',
                     'button[data-testid*="send"]',
                     'button[data-testid*="submit"]'
                 ];
@@ -228,16 +231,31 @@ class MainActivity : AppCompatActivity() {
         }
         val js = """
             (function() {
-                const blocks = document.querySelectorAll('[data-message-author-role="assistant"], .markdown, .prose, .message-content, .qwen-markdown');
-                if (!blocks || blocks.length === 0) return '';
-                const last = blocks[blocks.length - 1];
-                return (last.innerText || last.textContent || '').trim();
+                const selectors = [
+                    '[data-attrid]',
+                    '.MjjYud',
+                    '[data-snc]',
+                    'div[jsname]',
+                    '.markdown',
+                    '.prose',
+                    '.message-content',
+                    '.qwen-markdown'
+                ];
+                let best = '';
+                for (const sel of selectors) {
+                    const blocks = document.querySelectorAll(sel);
+                    for (const b of blocks) {
+                        const t = (b.innerText || b.textContent || '').trim();
+                        if (t.length > best.length) best = t;
+                    }
+                }
+                return best;
             })();
         """.trimIndent()
 
         target.evaluateJavascript(js) { result ->
             val text = decodeJsString(result)
-            if (text.length > 20 && !text.contains("Думает") && !text.contains("Thinking")) {
+            if (text.length > 40 && !text.contains("Думает") && !text.contains("Thinking") && !text.contains("Поиск")) {
                 returnToUi(callbackId, text, "ok", callbackName)
             } else {
                 runOnUiThread {
