@@ -59,7 +59,7 @@
     <button class="btn btn-test" onclick="testBridge()">🧪 ПРОВЕРКА МОСТА</button>
 
     <div class="row">
-      <button class="btn btn-view" onclick="showArchitect()">🌐 Gemini</button>
+      <button class="btn btn-view" onclick="showArchitect()">🌐 Google AI</button>
       <button class="btn btn-view" onclick="showQwen()">🌐 Qwen</button>
       <button class="btn btn-view" onclick="showUi()">🤖 UI</button>
     </div>
@@ -73,6 +73,7 @@
       <label>🔄 Количество кругов</label>
       <select id="loop-count">
         <option value="1">1 круг (Быстро)</option>
+        <option value="2">2 круга (Улучшение)</option>
         <option value="3">3 круга (Оптимально)</option>
         <option value="5">5 кругов (Детально)</option>
         <option value="10">10 кругов (Марафон)</option>
@@ -107,6 +108,7 @@
 <script>
 let isRunning = false;
 let currentCode = '';
+let lastTZ = '';
 let currentIteration = 0;
 let maxIterations = 1;
 let userTask = '';
@@ -230,6 +232,8 @@ async function startAutopilot() {
 
   isRunning = true;
   currentIteration = 0;
+  lastTZ = '';
+  currentCode = '';
   btnStart.style.display = 'none';
   btnStop.style.display = 'block';
 
@@ -238,8 +242,24 @@ async function startAutopilot() {
 
     try {
       log('Шаг 1: Архитектор составляет ТЗ...', 'info');
-      const tzPrompt = `Ты архитектор. Составь краткое ТЗ для игры: "${userTask}". Только текст, без кода.`;
+
+      let tzPrompt;
+      if (currentIteration === 1) {
+        tzPrompt = `Ты архитектор. Составь краткое ТЗ для игры: "${userTask}". Только текст, без кода.`;
+      } else {
+        tzPrompt = `Ты архитектор. Уже есть результат прошлого круга.
+
+Задача: "${userTask}"
+Предыдущее ТЗ:
+${lastTZ}
+Предыдущий код (фрагмент до 3000 символов):
+${currentCode.slice(0, 3000)}
+
+Проанализируй слабые места, баги и что можно улучшить. Составь УЛУЧШЕННОЕ ТЗ для следующего круга. Только текст, без кода.`;
+      }
+
       const tz = await sendToArchitect(tzPrompt);
+      lastTZ = tz;
       log('ТЗ получено (' + tz.length + ' симв.)', 'success');
 
       log('Шаг 2: Qwen пишет код...', 'info');
