@@ -46,8 +46,22 @@
     justify-content: center; color: var(--text-muted); font-size: 0.75rem; background: none; border: none; }
   .nav-item.active { color: var(--accent-blue); font-weight: bold; }
   .nav-icon { font-size: 1.4rem; }
-  #code-viewer { width: 100%; height: 60vh; background: #0f172a; color: #a5b4fc; border: 1px solid var(--border);
-    border-radius: 10px; padding: 10px; font-family: monospace; font-size: 13px; white-space: pre-wrap; overflow: auto; }
+  .code-stats { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px; text-align: right; }
+  #code-viewer {
+    width: 100%;
+    max-height: 65vh;
+    background: #0f172a;
+    color: #a5b4fc;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    font-family: monospace;
+    font-size: 13px;
+    white-space: pre-wrap;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    word-break: break-word;
+  }
   .row { display: flex; gap: 8px; margin-top: 10px; }
   .row .btn { margin-top: 0; }
 </style>
@@ -92,7 +106,12 @@
   </div>
 
   <div id="view-code" class="view">
+    <div class="code-stats" id="code-stats">0 строк | 0 символов</div>
     <div id="code-viewer">Код появится здесь</div>
+    <div class="row">
+      <button class="btn btn-view" onclick="copyCode()">📋 Скопировать</button>
+      <button class="btn btn-view" onclick="downloadCode()">💾 Скачать .html</button>
+    </div>
   </div>
 </main>
 
@@ -115,6 +134,7 @@ let userTask = '';
 
 const terminal = document.getElementById('terminal');
 const codeViewer = document.getElementById('code-viewer');
+const codeStats = document.getElementById('code-stats');
 const btnStart = document.getElementById('btn-start');
 const btnStop = document.getElementById('btn-stop');
 
@@ -143,6 +163,13 @@ function switchTab(tab) {
   document.querySelectorAll('.nav-item').forEach(n => {
     if (n.getAttribute('onclick')?.includes(`'${tab}'`)) n.classList.add('active');
   });
+}
+
+function updateCodeViewer(code) {
+  codeViewer.textContent = code || 'Код появится здесь';
+  const lines = code ? code.split('\n').length : 0;
+  const chars = code ? code.length : 0;
+  codeStats.textContent = `${lines} строк | ${chars} символов`;
 }
 
 // ======================= BRIDGE =======================
@@ -234,6 +261,7 @@ async function startAutopilot() {
   currentIteration = 0;
   lastTZ = '';
   currentCode = '';
+  updateCodeViewer('');
   btnStart.style.display = 'none';
   btnStop.style.display = 'block';
 
@@ -268,7 +296,7 @@ ${currentCode.slice(0, 3000)}
       currentCode = extractCleanHTML(code);
       log('Код получен (' + currentCode.length + ' симв.)', 'success');
 
-      codeViewer.textContent = currentCode;
+      updateCodeViewer(currentCode);
       log('Круг завершён.', 'success');
     } catch (e) {
       log('Ошибка: ' + (e?.message || e), 'error');
@@ -286,6 +314,38 @@ function stopAutopilot() {
   btnStart.style.display = 'block';
   btnStop.style.display = 'none';
   log('Автопилот остановлен', 'warn');
+}
+
+function copyCode() {
+  if (!currentCode) { log('Кода нет', 'warn'); return; }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(currentCode).then(
+      () => log('Код скопирован', 'success'),
+      () => log('Не удалось скопировать', 'error')
+    );
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = currentCode;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); log('Код скопирован', 'success'); }
+    catch (e) { log('Не удалось скопировать', 'error'); }
+    document.body.removeChild(ta);
+  }
+}
+
+function downloadCode() {
+  if (!currentCode) { log('Кода нет', 'warn'); return; }
+  const blob = new Blob([currentCode], {type: 'text/html'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'game.html';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  log('Файл сохранён', 'success');
 }
 </script>
 </body>
