@@ -191,19 +191,34 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (!input) return 'no-input';
                 input.focus();
+
+                // Очистить текущее содержимое
                 if (input.tagName === 'TEXTAREA' || input.tagName === 'INPUT') {
-                    input.value = prompt;
+                    input.value = '';
                     input.dispatchEvent(new Event('input', {bubbles: true}));
-                    input.dispatchEvent(new Event('change', {bubbles: true}));
                 } else {
-                    input.textContent = prompt;
-                    input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: prompt}));
+                    input.textContent = '';
+                    input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'deleteContentBackward'}));
                 }
 
-                const clickSend = () => {
-                    let scope = input.closest('form') || input.closest('div');
-                    let btn = null;
+                // Вставка как реальный ввод
+                let inserted = false;
+                try {
+                    inserted = document.execCommand('insertText', false, prompt);
+                } catch (e) {}
+                if (!inserted) {
+                    try {
+                        const dt = new DataTransfer();
+                        dt.setData('text/plain', prompt);
+                        const pasteEv = new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true});
+                        input.dispatchEvent(pasteEv);
+                    } catch (e) {}
+                }
 
+                // Дополнительное событие input
+                input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: prompt}));
+
+                const clickSend = () => {
                     const tryFind = (root) => {
                         if (!root) return null;
                         const selectors = [
@@ -228,8 +243,9 @@ class MainActivity : AppCompatActivity() {
                         return null;
                     };
 
+                    let btn = null;
                     let cur = input;
-                    for (let i = 0; i < 5 && cur && !btn; i++) {
+                    for (let i = 0; i < 6 && cur && !btn; i++) {
                         cur = cur.parentElement;
                         btn = tryFind(cur);
                     }
@@ -240,14 +256,16 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     input.focus();
-                    const ev = new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true});
+                    const ev = new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true});
                     input.dispatchEvent(ev);
-                    const ev2 = new KeyboardEvent('keypress', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true});
+                    const ev2 = new KeyboardEvent('keypress', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true});
                     input.dispatchEvent(ev2);
+                    const ev3 = new KeyboardEvent('keyup', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true});
+                    input.dispatchEvent(ev3);
                     return 'enter';
                 };
 
-                setTimeout(clickSend, 200);
+                setTimeout(clickSend, 250);
                 return 'sent';
             })();
         """.trimIndent()
