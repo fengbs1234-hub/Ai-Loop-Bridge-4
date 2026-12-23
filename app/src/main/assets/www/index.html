@@ -30,6 +30,7 @@
   .btn-start { background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple)); }
   .btn-stop { background: var(--accent-red); }
   .btn-test { background: var(--accent-orange); color: #000; }
+  .btn-view { background: var(--card-bg); border: 1px solid var(--border); color: var(--text-main); }
   .terminal { background: #000; border: 1px solid var(--border); border-radius: 10px; padding: 10px;
     height: 250px; overflow-y: auto; font-family: monospace; font-size: 0.85rem; color: var(--accent-green); }
   .log-entry { margin-bottom: 6px; border-bottom: 1px solid #111; padding-bottom: 4px; word-break: break-word; }
@@ -47,6 +48,8 @@
   .nav-icon { font-size: 1.4rem; }
   #code-viewer { width: 100%; height: 60vh; background: #0f172a; color: #a5b4fc; border: 1px solid var(--border);
     border-radius: 10px; padding: 10px; font-family: monospace; font-size: 13px; white-space: pre-wrap; overflow: auto; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  .row .btn { margin-top: 0; }
 </style>
 </head>
 <body>
@@ -54,20 +57,31 @@
 <main>
   <div id="view-autopilot" class="view active">
     <button class="btn btn-test" onclick="testBridge()">🧪 ПРОВЕРКА МОСТА</button>
+
+    <div class="row">
+      <button class="btn btn-view" onclick="showArchitect()">🌐 Gemini</button>
+      <button class="btn btn-view" onclick="showQwen()">🌐 Qwen</button>
+      <button class="btn btn-view" onclick="showUi()">🤖 UI</button>
+    </div>
+
     <div style="margin-top:15px;">
       <label>🎯 Задача / Идея проекта</label>
       <textarea id="user-task" placeholder="Например: Майнкрафт вид сбоку на Canvas..."></textarea>
     </div>
+
     <div>
       <label>🔄 Количество кругов</label>
       <select id="loop-count">
         <option value="1">1 круг (Быстро)</option>
         <option value="3">3 круга (Оптимально)</option>
         <option value="5">5 кругов (Детально)</option>
+        <option value="10">10 кругов (Марафон)</option>
       </select>
     </div>
+
     <button id="btn-start" class="btn btn-start" onclick="startAutopilot()">🚀 ЗАПУСТИТЬ С НУЛЯ</button>
     <button id="btn-stop" class="btn btn-stop" onclick="stopAutopilot()" style="display:none;">⏹ СТОП</button>
+
     <div style="margin-top:20px;">
       <label>📟 Живой терминал</label>
       <div id="terminal" class="terminal">
@@ -82,8 +96,12 @@
 </main>
 
 <nav>
-  <button class="nav-item active" onclick="switchTab('autopilot')"><span class="nav-icon">🤖</span><span>Автопилот</span></button>
-  <button class="nav-item" onclick="switchTab('code')"><span class="nav-icon">📝</span><span>Код</span></button>
+  <button class="nav-item active" onclick="switchTab('autopilot')">
+    <span class="nav-icon">🤖</span><span>Автопилот</span>
+  </button>
+  <button class="nav-item" onclick="switchTab('code')">
+    <span class="nav-icon">📝</span><span>Код</span>
+  </button>
 </nav>
 
 <script>
@@ -102,20 +120,24 @@ function log(msg, type = 'info') {
   const time = new Date().toLocaleTimeString();
   const div = document.createElement('div');
   div.className = 'log-entry';
-  const color = type === 'error' ? 'log-error' : type === 'success' ? 'log-success' : type === 'warn' ? 'log-warn' : 'log-info';
+  const color = type === 'error' ? 'log-error'
+    : type === 'success' ? 'log-success'
+    : type === 'warn' ? 'log-warn'
+    : 'log-info';
   div.innerHTML = `<span class="log-time">[${time}]</span><span class="${color}">${escapeHtml(msg)}</span>`;
   terminal.appendChild(div);
   terminal.scrollTop = terminal.scrollHeight;
 }
 
 function escapeHtml(t) {
-  return (t || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function switchTab(tab) {
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-  document.getElementById('view-' + tab)?.classList.add('active');
+  const view = document.getElementById('view-' + tab);
+  if (view) view.classList.add('active');
   document.querySelectorAll('.nav-item').forEach(n => {
     if (n.getAttribute('onclick')?.includes(`'${tab}'`)) n.classList.add('active');
   });
@@ -165,6 +187,22 @@ function testBridge() {
   }
   const ready = window.AndroidBridge.isReady ? window.AndroidBridge.isReady() : false;
   log('AndroidBridge найден. WebView готовы: ' + ready, ready ? 'success' : 'warn');
+}
+
+function showArchitect() {
+  if (window.AndroidBridge && window.AndroidBridge.showArchitect) {
+    window.AndroidBridge.showArchitect();
+  }
+}
+function showQwen() {
+  if (window.AndroidBridge && window.AndroidBridge.showQwen) {
+    window.AndroidBridge.showQwen();
+  }
+}
+function showUi() {
+  if (window.AndroidBridge && window.AndroidBridge.showUi) {
+    window.AndroidBridge.showUi();
+  }
 }
 
 // ======================= AUTOPILOT =======================
