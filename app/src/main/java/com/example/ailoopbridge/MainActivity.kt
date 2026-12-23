@@ -35,13 +35,11 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(root)
 
-        // UI WebView
         uiWebView = WebView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }
         setupWebView(uiWebView)
         uiWebView.addJavascriptInterface(Bridge(), "AndroidBridge")
         uiWebView.loadUrl("file:///android_asset/www/index.html")
 
-        // Architect WebView — Google AI Mode (режим ИИ в поиске Google)
         architectWebView = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
             visibility = View.GONE
@@ -58,7 +56,6 @@ class MainActivity : AppCompatActivity() {
         }
         architectWebView.loadUrl("https://www.google.com/search?udm=50")
 
-        // Qwen WebView
         qwenWebView = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
             visibility = View.GONE
@@ -75,14 +72,13 @@ class MainActivity : AppCompatActivity() {
         }
         qwenWebView.loadUrl("https://chat.qwen.ai")
 
-        // Нижняя панель переключения WebView
         navBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(-1, -2)
         }
         val btnUi = Button(this).apply { text = "UI"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
-        val btnArch = Button(this).apply { text = "Google AI"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
-        val btnQwen = Button(this).apply { text = "Qwen"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        val btnArch = Button(this).apply { text = "GOOGLE AI"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        val btnQwen = Button(this).apply { text = "QWEN"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
 
         btnUi.setOnClickListener { showWebView("ui") }
         btnArch.setOnClickListener { showWebView("arch") }
@@ -198,27 +194,45 @@ class MainActivity : AppCompatActivity() {
                 if (input.tagName === 'TEXTAREA' || input.tagName === 'INPUT') {
                     input.value = prompt;
                     input.dispatchEvent(new Event('input', {bubbles: true}));
+                    input.dispatchEvent(new Event('change', {bubbles: true}));
                 } else {
                     input.textContent = prompt;
                     input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: prompt}));
                 }
-                const btnSelectors = [
-                    'button[type="submit"]',
-                    'button[aria-label="Search"]',
-                    'button[aria-label*="Search"]',
-                    'button[aria-label*="Поиск"]',
-                    'button[data-testid*="send"]',
-                    'button[data-testid*="submit"]'
-                ];
-                let btn = null;
-                for (const sel of btnSelectors) {
-                    const els = document.querySelectorAll(sel);
-                    for (const el of els) {
-                        if (el.offsetParent !== null && !el.disabled) { btn = el; break; }
+
+                const clickSend = () => {
+                    const btnSelectors = [
+                        'button[type="submit"]',
+                        'button[aria-label*="Send" i]',
+                        'button[aria-label*="Отправ" i]',
+                        'button[data-testid*="send" i]',
+                        'button[data-testid*="submit" i]',
+                        'div[role="button"][aria-label*="Send" i]',
+                        'div[role="button"][aria-label*="Отправ" i]',
+                        'button:has(svg)',
+                        'div[role="button"]:has(svg)'
+                    ];
+                    let btn = null;
+                    for (const sel of btnSelectors) {
+                        try {
+                            const els = document.querySelectorAll(sel);
+                            for (const el of els) {
+                                if (el.offsetParent !== null && !el.disabled && el.getAttribute('aria-disabled') !== 'true') {
+                                    btn = el;
+                                    break;
+                                }
+                            }
+                        } catch (e) {}
+                        if (btn) break;
                     }
-                    if (btn) break;
-                }
-                if (btn) btn.click();
+                    if (btn) { btn.click(); return 'clicked'; }
+
+                    const ev = new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true});
+                    input.dispatchEvent(ev);
+                    return 'enter';
+                };
+
+                setTimeout(clickSend, 150);
                 return 'sent';
             })();
         """.trimIndent()
