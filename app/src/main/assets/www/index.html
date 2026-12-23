@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#090d16">
+<title>AI Auto-Loop Studio</title>
+<style>
+  :root {
+    --bg: #090d16; --card-bg: #131b2e; --text-main: #e2e8f0; --text-muted: #94a3b8;
+    --border: #1e293b; --accent-blue: #3b82f6; --accent-purple: #8b5cf6;
+    --accent-green: #10b981; --accent-red: #ef4444; --accent-orange: #f59e0b;
+    --nav-height: 65px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text-main); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  header { padding: 15px; background: var(--card-bg); border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center; }
+  h1 { margin: 0; font-size: 1.1rem; font-weight: 700; }
+  main { flex: 1; overflow-y: auto; padding: 15px; padding-bottom: calc(var(--nav-height) + 20px); }
+  .view { display: none; }
+  .view.active { display: block; }
+  label { display: block; font-size: 0.9rem; color: var(--text-muted); margin-bottom: 8px; font-weight: 600; }
+  textarea, select { width: 100%; background: var(--bg); border: 1px solid var(--border);
+    color: var(--text-main); border-radius: 10px; padding: 12px; font-size: 16px; outline: none; }
+  textarea { min-height: 100px; font-family: monospace; }
+  .btn { width: 100%; padding: 16px; border: none; border-radius: 12px; font-size: 1rem; font-weight: 700;
+    cursor: pointer; color: white; margin-top: 10px; }
+  .btn-start { background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple)); }
+  .btn-stop { background: var(--accent-red); }
+  .btn-test { background: var(--accent-orange); color: #000; }
+  .terminal { background: #000; border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+    height: 250px; overflow-y: auto; font-family: monospace; font-size: 0.85rem; color: var(--accent-green); }
+  .log-entry { margin-bottom: 6px; border-bottom: 1px solid #111; padding-bottom: 4px; word-break: break-word; }
+  .log-time { color: var(--text-muted); margin-right: 8px; }
+  .log-error { color: var(--accent-red); }
+  .log-info { color: var(--accent-blue); }
+  .log-success { color: var(--accent-green); }
+  .log-warn { color: var(--accent-orange); }
+  nav { position: fixed; bottom: 0; left: 0; width: 100%; height: var(--nav-height);
+    background: var(--card-bg); border-top: 1px solid var(--border);
+    display: flex; justify-content: space-around; align-items: center; }
+  .nav-item { flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; color: var(--text-muted); font-size: 0.75rem; background: none; border: none; }
+  .nav-item.active { color: var(--accent-blue); font-weight: bold; }
+  .nav-icon { font-size: 1.4rem; }
+  #code-viewer { width: 100%; height: 60vh; background: #0f172a; color: #a5b4fc; border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px; font-family: monospace; font-size: 13px; white-space: pre-wrap; overflow: auto; }
+</style>
+</head>
+<body>
+<header><h1>AI Auto-Loop Studio</h1></header>
+<main>
+  <div id="view-autopilot" class="view active">
+    <button class="btn btn-test" onclick="testBridge()">🧪 ПРОВЕРКА МОСТА</button>
+    <div style="margin-top:15px;">
+      <label>🎯 Задача / Идея проекта</label>
+      <textarea id="user-task" placeholder="Например: Майнкрафт вид сбоку на Canvas..."></textarea>
+    </div>
+    <div>
+      <label>🔄 Количество кругов</label>
+      <select id="loop-count">
+        <option value="1">1 круг (Быстро)</option>
+        <option value="3">3 круга (Оптимально)</option>
+        <option value="5">5 кругов (Детально)</option>
+      </select>
+    </div>
+    <button id="btn-start" class="btn btn-start" onclick="startAutopilot()">🚀 ЗАПУСТИТЬ С НУЛЯ</button>
+    <button id="btn-stop" class="btn btn-stop" onclick="stopAutopilot()" style="display:none;">⏹ СТОП</button>
+    <div style="margin-top:20px;">
+      <label>📟 Живой терминал</label>
+      <div id="terminal" class="terminal">
+        <div class="log-entry"><span class="log-time">[SYSTEM]</span> Ожидание...</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="view-code" class="view">
+    <div id="code-viewer">Код появится здесь</div>
+  </div>
+</main>
+
+<nav>
+  <button class="nav-item active" onclick="switchTab('autopilot')"><span class="nav-icon">🤖</span><span>Автопилот</span></button>
+  <button class="nav-item" onclick="switchTab('code')"><span class="nav-icon">📝</span><span>Код</span></button>
+</nav>
+
+<script>
+let isRunning = false;
+let currentCode = '';
+let currentIteration = 0;
+let maxIterations = 1;
+let userTask = '';
+
+const terminal = document.getElementById('terminal');
+const codeViewer = document.getElementById('code-viewer');
+const btnStart = document.getElementById('btn-start');
+const btnStop = document.getElementById('btn-stop');
+
+function log(msg, type = 'info') {
+  const time = new Date().toLocaleTimeString();
+  const div = document.createElement('div');
+  div.className = 'log-entry';
+  const color = type === 'error' ? 'log-error' : type === 'success' ? 'log-success' : type === 'warn' ? 'log-warn' : 'log-info';
+  div.innerHTML = `<span class="log-time">[${time}]</span><span class="${color}">${escapeHtml(msg)}</span>`;
+  terminal.appendChild(div);
+  terminal.scrollTop = terminal.scrollHeight;
+}
+
+function escapeHtml(t) {
+  return (t || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('view-' + tab)?.classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(n => {
+    if (n.getAttribute('onclick')?.includes(`'${tab}'`)) n.classList.add('active');
+  });
+}
+
+// ======================= BRIDGE =======================
+const pending = {};
+
+window.__architectCallback = function(cbId, text, status) {
+  const p = pending[cbId];
+  if (!p) return;
+  delete pending[cbId];
+  if (status === 'ok') p.resolve(text);
+  else p.reject(new Error('Architect: ' + status));
+};
+
+window.__qwenCallback = function(cbId, text, status) {
+  const p = pending[cbId];
+  if (!p) return;
+  delete pending[cbId];
+  if (status === 'ok') p.resolve(text);
+  else p.reject(new Error('Qwen: ' + status));
+};
+
+function sendToArchitect(prompt) {
+  return new Promise((resolve, reject) => {
+    if (!window.AndroidBridge) return reject(new Error('AndroidBridge не найден'));
+    const cbId = 'a_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+    pending[cbId] = { resolve, reject };
+    window.AndroidBridge.sendToArchitect(prompt, cbId);
+  });
+}
+
+function sendToQwen(prompt) {
+  return new Promise((resolve, reject) => {
+    if (!window.AndroidBridge) return reject(new Error('AndroidBridge не найден'));
+    const cbId = 'q_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+    pending[cbId] = { resolve, reject };
+    window.AndroidBridge.sendToQwen(prompt, cbId);
+  });
+}
+
+function testBridge() {
+  if (!window.AndroidBridge) {
+    log('AndroidBridge не найден! Запустите нативное APK.', 'error');
+    return;
+  }
+  const ready = window.AndroidBridge.isReady ? window.AndroidBridge.isReady() : false;
+  log('AndroidBridge найден. WebView готовы: ' + ready, ready ? 'success' : 'warn');
+}
+
+// ======================= AUTOPILOT =======================
+function extractCleanHTML(text) {
+  if (!text) return '';
+  let clean = text.replace(/```html\s*/gi, '').replace(/```\s*/g, '');
+  const i = clean.toLowerCase().indexOf('<!doctype html');
+  const j = clean.toLowerCase().indexOf('<html');
+  let start = i !== -1 ? i : j;
+  if (start === -1) return clean.trim();
+  const end = clean.toLowerCase().lastIndexOf('</html>');
+  return end === -1 ? clean.substring(start).trim() : clean.substring(start, end + 7).trim();
+}
+
+async function startAutopilot() {
+  if (isRunning) return;
+  userTask = document.getElementById('user-task').value.trim();
+  if (!userTask) { log('Введите задачу', 'error'); return; }
+  maxIterations = parseInt(document.getElementById('loop-count').value, 10) || 1;
+
+  if (!window.AndroidBridge) {
+    log('AndroidBridge не найден! Запустите нативное APK.', 'error');
+    return;
+  }
+
+  isRunning = true;
+  currentIteration = 0;
+  btnStart.style.display = 'none';
+  btnStop.style.display = 'block';
+
+  for (currentIteration = 1; currentIteration <= maxIterations && isRunning; currentIteration++) {
+    log(`--- КРУГ ${currentIteration} ИЗ ${maxIterations} ---`, 'info');
+
+    try {
+      log('Шаг 1: Архитектор составляет ТЗ...', 'info');
+      const tzPrompt = `Ты архитектор. Составь краткое ТЗ для игры: "${userTask}". Только текст, без кода.`;
+      const tz = await sendToArchitect(tzPrompt);
+      log('ТЗ получено (' + tz.length + ' симв.)', 'success');
+
+      log('Шаг 2: Qwen пишет код...', 'info');
+      const codePrompt = `Сделай игру по ТЗ: ${tz}. Ответь ТОЛЬКО полным HTML-файлом с <!DOCTYPE html>...</html>, без пояснений.`;
+      const code = await sendToQwen(codePrompt);
+      currentCode = extractCleanHTML(code);
+      log('Код получен (' + currentCode.length + ' симв.)', 'success');
+
+      codeViewer.textContent = currentCode;
+      log('Круг завершён.', 'success');
+    } catch (e) {
+      log('Ошибка: ' + (e?.message || e), 'error');
+    }
+  }
+
+  isRunning = false;
+  btnStart.style.display = 'block';
+  btnStop.style.display = 'none';
+  log('Марафон завершён.', 'success');
+}
+
+function stopAutopilot() {
+  isRunning = false;
+  btnStart.style.display = 'block';
+  btnStop.style.display = 'none';
+  log('Автопилот остановлен', 'warn');
+}
+</script>
+</body>
+</html>
