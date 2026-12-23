@@ -3,20 +3,25 @@ package com.example.ailoopbridge
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var root: LinearLayout
     private lateinit var uiWebView: WebView
     private lateinit var architectWebView: WebView
     private lateinit var qwenWebView: WebView
+    private lateinit var navBar: LinearLayout
 
     private var architectLoaded = false
     private var qwenLoaded = false
@@ -25,14 +30,22 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        uiWebView = WebView(this)
-        setContentView(uiWebView)
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        setContentView(root)
 
+        // UI WebView
+        uiWebView = WebView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }
         setupWebView(uiWebView)
         uiWebView.addJavascriptInterface(Bridge(), "AndroidBridge")
         uiWebView.loadUrl("file:///android_asset/www/index.html")
 
-        architectWebView = WebView(this)
+        // Architect WebView (Gemini)
+        architectWebView = WebView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+            visibility = View.GONE
+        }
         setupWebView(architectWebView)
         architectWebView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -45,7 +58,11 @@ class MainActivity : AppCompatActivity() {
         }
         architectWebView.loadUrl("https://gemini.google.com")
 
-        qwenWebView = WebView(this)
+        // Qwen WebView
+        qwenWebView = WebView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+            visibility = View.GONE
+        }
         setupWebView(qwenWebView)
         qwenWebView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -58,10 +75,41 @@ class MainActivity : AppCompatActivity() {
         }
         qwenWebView.loadUrl("https://chat.qwen.ai")
 
+        // Нижняя панель переключения WebView
+        navBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
+        }
+        val btnUi = Button(this).apply { text = "UI"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        val btnArch = Button(this).apply { text = "Gemini"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        val btnQwen = Button(this).apply { text = "Qwen"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+
+        btnUi.setOnClickListener { showWebView("ui") }
+        btnArch.setOnClickListener { showWebView("arch") }
+        btnQwen.setOnClickListener { showWebView("qwen") }
+
+        navBar.addView(btnUi)
+        navBar.addView(btnArch)
+        navBar.addView(btnQwen)
+
+        root.addView(uiWebView)
+        root.addView(architectWebView)
+        root.addView(qwenWebView)
+        root.addView(navBar)
+
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(uiWebView, true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(architectWebView, true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(qwenWebView, true)
+    }
+
+    private fun showWebView(which: String) {
+        uiWebView.visibility = if (which == "ui") View.VISIBLE else View.GONE
+        architectWebView.visibility = if (which == "arch") View.VISIBLE else View.GONE
+        qwenWebView.visibility = if (which == "qwen") View.VISIBLE else View.GONE
+        if (which != "ui") {
+            CookieManager.getInstance().flush()
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -85,7 +133,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class Bridge {
-
         @JavascriptInterface
         fun isReady(): Boolean = architectLoaded && qwenLoaded
 
@@ -100,6 +147,15 @@ class MainActivity : AppCompatActivity() {
             log("sendToQwen called, len=${prompt.length}")
             sendToWebView(qwenWebView, prompt, callbackId, "__qwenCallback")
         }
+
+        @JavascriptInterface
+        fun showArchitect() { runOnUiThread { showWebView("arch") } }
+
+        @JavascriptInterface
+        fun showQwen() { runOnUiThread { showWebView("qwen") } }
+
+        @JavascriptInterface
+        fun showUi() { runOnUiThread { showWebView("ui") } }
     }
 
     private fun sendToWebView(target: WebView, prompt: String, callbackId: String, callbackName: String) {
