@@ -201,38 +201,53 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 const clickSend = () => {
-                    const btnSelectors = [
-                        'button[type="submit"]',
-                        'button[aria-label*="Send" i]',
-                        'button[aria-label*="Отправ" i]',
-                        'button[data-testid*="send" i]',
-                        'button[data-testid*="submit" i]',
-                        'div[role="button"][aria-label*="Send" i]',
-                        'div[role="button"][aria-label*="Отправ" i]',
-                        'button:has(svg)',
-                        'div[role="button"]:has(svg)'
-                    ];
+                    let scope = input.closest('form') || input.closest('div');
                     let btn = null;
-                    for (const sel of btnSelectors) {
-                        try {
-                            const els = document.querySelectorAll(sel);
-                            for (const el of els) {
-                                if (el.offsetParent !== null && !el.disabled && el.getAttribute('aria-disabled') !== 'true') {
-                                    btn = el;
-                                    break;
-                                }
-                            }
-                        } catch (e) {}
-                        if (btn) break;
-                    }
-                    if (btn) { btn.click(); return 'clicked'; }
 
+                    const tryFind = (root) => {
+                        if (!root) return null;
+                        const selectors = [
+                            'button[type="submit"]',
+                            'button[aria-label*="Send" i]',
+                            'button[aria-label*="Отправ" i]',
+                            'button[data-testid*="send" i]',
+                            'button[data-testid*="submit" i]',
+                            'div[role="button"][aria-label*="Send" i]',
+                            'div[role="button"][aria-label*="Отправ" i]'
+                        ];
+                        for (const sel of selectors) {
+                            try {
+                                const els = root.querySelectorAll(sel);
+                                for (const el of els) {
+                                    if (el.offsetParent !== null && !el.disabled && el.getAttribute('aria-disabled') !== 'true') {
+                                        return el;
+                                    }
+                                }
+                            } catch (e) {}
+                        }
+                        return null;
+                    };
+
+                    let cur = input;
+                    for (let i = 0; i < 5 && cur && !btn; i++) {
+                        cur = cur.parentElement;
+                        btn = tryFind(cur);
+                    }
+
+                    if (btn) {
+                        btn.click();
+                        return 'clicked';
+                    }
+
+                    input.focus();
                     const ev = new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true});
                     input.dispatchEvent(ev);
+                    const ev2 = new KeyboardEvent('keypress', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true});
+                    input.dispatchEvent(ev2);
                     return 'enter';
                 };
 
-                setTimeout(clickSend, 150);
+                setTimeout(clickSend, 200);
                 return 'sent';
             })();
         """.trimIndent()
