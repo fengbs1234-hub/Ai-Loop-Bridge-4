@@ -192,35 +192,20 @@ function updateCodeViewer(code) {
   codeStats.textContent = `${lines} строк | ${chars} символов`;
 }
 
-// Жёсткая очистка ответа архитектора от служебного текста Google AI
 function cleanArchitectAnswer(text) {
   if (!text) return '';
   let t = text.trim();
 
-  // Убрать блоки кода
   t = t.replace(/```[a-z]*\s*/gi, '').replace(/```/g, '');
-
-  // Убрать частые служебные заголовки Google AI
   t = t.replace(/^(google\s*ai|режим\s*ии|поиск|ии-режим)\s*:?\s*$/gim, '');
-
-  // Убрать вступления
   t = t.replace(/^(вот|конечно|разумеется|хорошо|готово)[^\n]*\n?/gi, '');
-
-  // Убрать markdown-заголовки, списки, цитаты
   t = t.replace(/^#{1,6}\s*/gm, '');
   t = t.replace(/^[-*•]\s+/gm, '');
   t = t.replace(/^>\s*/gm, '');
-
-  // Убрать HTML-теги, если случайно попали
   t = t.replace(/<[^>]+>/g, '');
-
-  // Убрать возможные метки в начале
   t = t.replace(/^(промпт|тз|задание)\s*:\s*/i, '');
-
-  // Схлопнуть пустые строки
   t = t.replace(/\n{3,}/g, '\n\n').trim();
 
-  // Убрать строки, где только "архитектор" или "выступи в роли"
   t = t.split('\n').filter(line => {
     const l = line.trim().toLowerCase();
     if (!l) return true;
@@ -230,18 +215,16 @@ function cleanArchitectAnswer(text) {
     return true;
   }).join('\n').trim();
 
-  if (t.length > 1500) t = t.slice(0, 1500);
+  if (t.length > 1800) t = t.slice(0, 1800);
   return t;
 }
 
-// Извлечь только содержательный промпт (если есть метка "Промпт:" / "ТЗ:")
 function extractPromptOnly(text) {
   let t = cleanArchitectAnswer(text);
   const m = t.match(/(?:промпт|тз|задание)\s*:\s*([\s\S]+)/i);
   if (m && m[1].trim().length > 20) {
     t = m[1].trim();
   }
-  // Ещё раз убрать вступления, если появились после извлечения
   t = t.replace(/^(вот|конечно|разумеется|хорошо)[^\n]*\n?/gi, '').trim();
   return t;
 }
@@ -329,13 +312,27 @@ function extractCleanHTML(text) {
   return end === -1 ? clean.substring(start).trim() : clean.substring(start, end + 7).trim();
 }
 
+// Поддержка форматов: "Шаг 1:", "1.", "1)", "- ", "• "
 function parsePlanSteps(planText) {
-  const planPart = (planText.split(/ПЛАН:/i)[1] || planText).trim();
-  if (!planPart) return [];
-  return planPart
-    .split(/\n/)
-    .map(l => l.replace(/^\s*Шаг\s*\d+\s*[:\-]\s*/i, '').trim())
-    .filter(Boolean);
+  if (!planText) return [];
+  const lines = planText.split(/\n/).map(l => l.trim()).filter(Boolean);
+  const steps = [];
+  for (const line of lines) {
+    let m = line.match(/^Шаг\s*\d+\s*[:\-]\s*(.+)/i);
+    if (m) { steps.push(m[1].trim()); continue; }
+    m = line.match(/^\d+[\.\)]\s*(.+)/);
+    if (m) { steps.push(m[1].trim()); continue; }
+    m = line.match(/^[-•]\s+(.+)/);
+    if (m && m[1].length > 10) { steps.push(m[1].trim()); continue; }
+  }
+  // Если ничего не нашли — попробуем взять строки после "ПЛАН:"
+  if (!steps.length) {
+    const after = (planText.split(/ПЛАН:/i)[1] || '').trim();
+    if (after) {
+      return after.split(/\n/).map(l => l.trim()).filter(l => l.length > 5);
+    }
+  }
+  return steps;
 }
 
 async function startAutopilot() {
@@ -373,8 +370,12 @@ async function startAutopilot() {
       if (currentIteration === 1) {
         archPrompt = `Выступи в роли архитектора в агентской среде и напиши план на ${maxIterations} кругов и подробный промпт для первого шага. Контекст: ${userTask}. Без лишних слов.`;
       } else {
-        const planStep = planSteps[currentIteration - 1] || `шаг ${currentIteration} плана`;
-        archPrompt = `Напиши подробный промпт для следующего пункта плана: ${planStep}. Без лишних слов.`;
+        const planStep = planSteps[currentIteration - 1];
+        if (planStep) {
+          archPrompt = `Напиши подробный промпт для следующего пункта плана: ${planStep}. Без лишних слов.`;
+        } else {
+          archPrompt = `Напиши подробный промпт для шага ${currentIteration} улучшения игры (по контексту в истории). Без лишних слов.`;
+        }
       }
 
       const archRaw = await sendToArchitect(archPrompt);
@@ -384,14 +385,13 @@ async function startAutopilot() {
         planSteps = parsePlanSteps(archClean);
         log('План и промпт получены (' + archClean.length + ' симв.)', 'success');
         log('Шагов в плане: ' + planSteps.length, 'info');
+        if (planSteps.length) log('Шаг 1 плана: ' + planSteps[0].slice(0, 120), 'info');
 
-        // Qwen получает первый промпт (без слов про архитектора и Google AI)
         const firstPrompt = `${extractPromptOnly(archClean)}${mobileRequirement()}`;
         log('Шаг 2: Qwen пишет код...', 'info');
         const code = await sendToQwen(firstPrompt);
         currentCode = extractCleanHTML(code);
       } else {
-        // Qwen получает ТОЛЬКО чистый промпт, без приставок
         const cleanPrompt = extractPromptOnly(archClean);
         log('Промпт шага ' + currentIteration + ' получен (' + cleanPrompt.length + ' симв.)', 'success');
 
