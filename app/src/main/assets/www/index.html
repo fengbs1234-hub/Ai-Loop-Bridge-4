@@ -91,6 +91,7 @@
         <option value="3">3 круга (Оптимально)</option>
         <option value="5">5 кругов (Детально)</option>
         <option value="10">10 кругов (Марафон)</option>
+        <option value="25">25 кругов (Хардкор)</option>
       </select>
     </div>
 
@@ -127,7 +128,8 @@
 <script>
 let isRunning = false;
 let currentCode = '';
-let lastTZ = '';
+let previousCode = '';
+let plan = '';
 let currentIteration = 0;
 let maxIterations = 1;
 let userTask = '';
@@ -181,7 +183,7 @@ function cleanArchitectAnswer(text) {
   t = t.replace(/^[-*]\s+/gm, '');
   t = t.replace(/<[^>]+>/g, '');
   t = t.replace(/\n{3,}/g, '\n\n').trim();
-  if (t.length > 1200) t = t.slice(0, 1200);
+  if (t.length > 1500) t = t.slice(0, 1500);
   return t;
 }
 
@@ -272,7 +274,8 @@ async function startAutopilot() {
 
   isRunning = true;
   currentIteration = 0;
-  lastTZ = '';
+  plan = '';
+  previousCode = '';
   currentCode = '';
   updateCodeViewer('');
   btnStart.style.display = 'none';
@@ -291,41 +294,69 @@ async function startAutopilot() {
 
       let tzPrompt;
       if (currentIteration === 1) {
-        tzPrompt = `Ты — архитектор. Составь ТЗ для игры: "${userTask}".
+        tzPrompt = `Ты — архитектор. Составь ТЗ для игры: "${userTask}" и план из ${maxIterations} шагов улучшения.
 
-СТРОГИЕ ПРАВИЛА:
-- Ответь ТОЛЬКО текстом ТЗ.
-- Никаких приветствий, пояснений, markdown, списков, заголовков, кода, HTML.
-- Не пиши "Вот ТЗ:" или "Конечно".
-- Не используй символы * # - \` > и类似.
-- Максимум 600 символов.
-- Обычный текст, можно абзацами.`;
+ФОРМАТ ОТВЕТА (строго):
+ТЗ: <текст ТЗ для первого шага, максимум 400 символов>
+ПЛАН:
+Шаг 1: <кратко>
+Шаг 2: <кратко>
+...
+Шаг ${maxIterations}: <кратко>
+
+ПРАВИЛА:
+- Только этот формат, без markdown, кода, HTML, приветствий.
+- Каждый шаг плана — одно короткое предложение.`;
       } else {
-        tzPrompt = `Ты — архитектор. Проанализируй прошлый результат и составь УЛУЧШЕННОЕ ТЗ.
-
-Задача: "${userTask}"
-Прошлое ТЗ:
-${lastTZ}
-Фрагмент прошлого кода:
-${currentCode.slice(0, 2500)}
-
-СТРОГИЕ ПРАВИЛА:
-- Ответь ТОЛЬКО текстом улучшенного ТЗ.
-- Никаких приветствий, пояснений, markdown, списков, заголовков, кода, HTML.
-- Не пиши "Вот ТЗ:" или "Конечно".
-- Максимум 600 символов.
-- Обычный текст, можно абзацами.`;
+        tzPrompt = `Продолжаем по плану. Посмотри на свой прошлый ответ и историю чата.
+Выполняем ШАГ ${currentIteration} из ${maxIterations}.
+Опиши ТОЛЬКО ТЗ для этого шага: что улучшить/исправить в игре.
+Ответь только текстом ТЗ, без markdown, кода, HTML. Максимум 400 символов.`;
       }
 
       const tzRaw = await sendToArchitect(tzPrompt);
-      const tz = cleanArchitectAnswer(tzRaw);
-      lastTZ = tz;
-      log('ТЗ получено (' + tz.length + ' симв.)', 'success');
+      const tzClean = cleanArchitectAnswer(tzRaw);
+
+      let stepTZ = '';
+      if (currentIteration === 1) {
+        plan = tzClean;
+        log('План и ТЗ получены (' + plan.length + ' симв.)', 'success');
+        log('План: ' + plan.slice(0, 300).replace(/\n/g, ' | '), 'info');
+        const idx = tzClean.indexOf('ПЛАН:');
+        stepTZ = idx !== -1 ? tzClean.slice(0, idx) : tzClean;
+        stepTZ = stepTZ.replace(/^ТЗ:\s*/i, '').trim();
+      } else {
+        stepTZ = tzClean;
+        log('ТЗ шага ' + currentIteration + ' получено (' + stepTZ.length + ' симв.)', 'success');
+      }
 
       log('Шаг 2: Qwen пишет код...', 'info');
-      const codePrompt = `Сделай игру по ТЗ: ${tz}. Ответь ТОЛЬКО полным HTML-файлом с <!DOCTYPE html>...</html>, без пояснений.`;
+
+      let codePrompt;
+      if (currentIteration === 1) {
+        codePrompt = `Напиши игру по этому ТЗ. Ответь ТОЛЬКО полным HTML-файлом с <!DOCTYPE html>...</html>, без пояснений.
+ТЗ: ${stepTZ}`;
+      } else {
+        codePrompt = `Улучши игру по этому ТЗ. Код должен отличаться от прошлой версии: внеси реальные улучшения/исправления.
+Ответь ТОЛЬКО полным HTML-файлом с <!DOCTYPE html>...</html>, без пояснений.
+ТЗ: ${stepTZ}`;
+      }
+
       const code = await sendToQwen(codePrompt);
-      currentCode = extractCleanHTML(code);
+      const newCode = extractCleanHTML(code);
+
+      if (newCode === currentCode && currentIteration > 1) {
+        log('Предупреждение: код не изменился. Просим Qwen переписать с изменениями...', 'warn');
+        const retryPrompt = `Перепиши игру с заметными изменениями по этому ТЗ. Код должен отличаться от прошлого.
+Ответь ТОЛЬКО HTML.
+ТЗ: ${stepTZ}`;
+        const code2 = await sendToQwen(retryPrompt);
+        currentCode = extractCleanHTML(code2);
+      } else {
+        currentCode = newCode;
+      }
+
+      previousCode = currentCode;
       log('Код получен (' + currentCode.length + ' симв.)', 'success');
 
       updateCodeViewer(currentCode);
