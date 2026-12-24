@@ -348,4 +348,196 @@ window.__qwenCallback = function(cbId, text, status) {
 function sendToArchitect(prompt) {
   return new Promise((resolve, reject) => {
     if (!window.AndroidBridge) return reject(new Error('AndroidBridge не найден'));
-    const cbId = 'a_' + Date.now() + '_' +
+    const cbId = 'a_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+    pending[cbId] = { resolve, reject };
+    window.AndroidBridge.sendToArchitect(prompt, cbId);
+  });
+}
+
+function sendToQwen(prompt) {
+  return new Promise((resolve, reject) => {
+    if (!window.AndroidBridge) return reject(new Error('AndroidBridge не найден'));
+    const cbId = 'q_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+    pending[cbId] = { resolve, reject };
+    window.AndroidBridge.sendToQwen(prompt, cbId);
+  });
+}
+
+function testBridge() {
+  if (!window.AndroidBridge) {
+    log('AndroidBridge не найден! Запустите нативное APK.', 'error');
+    return;
+  }
+  const ready = window.AndroidBridge.isReady ? window.AndroidBridge.isReady() : false;
+  log('AndroidBridge найден. WebView готовы: ' + ready, ready ? 'success' : 'warn');
+}
+
+function showArchitect() {
+  if (window.AndroidBridge && window.AndroidBridge.showArchitect) window.AndroidBridge.showArchitect();
+}
+function showQwen() {
+  if (window.AndroidBridge && window.AndroidBridge.showQwen) window.AndroidBridge.showQwen();
+}
+function showUi() {
+  if (window.AndroidBridge && window.AndroidBridge.showUi) window.AndroidBridge.showUi();
+}
+
+function extractCleanHTML(text) {
+  if (!text) return '';
+  let clean = text.replace(/```html\s*/gi, '').replace(/```\s*/g, '');
+  const i = clean.toLowerCase().indexOf('<!doctype html');
+  const j = clean.toLowerCase().indexOf('<html');
+  let start = i !== -1 ? i : j;
+  if (start === -1) return clean.trim();
+  const end = clean.toLowerCase().lastIndexOf('</html>');
+  return end === -1 ? clean.substring(start).trim() : clean.substring(start, end + 7).trim();
+}
+
+async function startAutopilot() {
+  if (isRunning) return;
+  userTask = document.getElementById('user-task').value.trim();
+  if (!userTask) { log('Введите задачу', 'error'); return; }
+  maxIterations = parseInt(document.getElementById('loop-count').value, 10) || 1;
+
+  if (!window.AndroidBridge) {
+    log('AndroidBridge не найден! Запустите нативное APK.', 'error');
+    return;
+  }
+
+  isRunning = true;
+  currentIteration = 0;
+  planSteps = [];
+  previousCode = '';
+  currentCode = '';
+  updateCodeViewer('');
+  btnStart.style.display = 'none';
+  btnStop.style.display = 'block';
+
+  for (currentIteration = 1; currentIteration <= maxIterations && isRunning; currentIteration++) {
+    if (currentIteration > 1) {
+      log('Пауза 4 сек перед следующим кругом...', 'info');
+      await new Promise(r => setTimeout(r, 4000));
+    }
+
+    log(`--- КРУГ ${currentIteration} ИЗ ${maxIterations} ---`, 'info');
+
+    try {
+      log('Шаг 1: Архитектор...', 'info');
+
+      let archPrompt;
+      if (currentIteration === 1) {
+        archPrompt = `Выступи в роли архитектора в агентской среде и напиши план на ${maxIterations} кругов и подробный промпт для первого шага. Контекст: ${userTask}. Ответь ТОЛЬКО текстом, без HTML-тегов, без <!DOCTYPE>, без <article>, без кода. Без лишних слов.`;
+      } else {
+        const planStep = planSteps[currentIteration - 1];
+        if (planStep) {
+          archPrompt = `Напиши подробный промпт для следующего пункта плана: ${planStep}. Ответь ТОЛЬКО текстом, без HTML-тегов и кода. Без лишних слов.`;
+        } else {
+          archPrompt = `Напиши подробный промпт для шага ${currentIteration} улучшения игры. Ответь ТОЛЬКО текстом, без HTML-тегов и кода. Без лишних слов.`;
+        }
+      }
+
+      const archRaw = await sendToArchitect(archPrompt);
+      let archClean = cleanArchitectAnswer(archRaw);
+      let promptFromArch = extractPromptOnly(archClean);
+
+      if (isEchoOrServiceText(promptFromArch)) {
+        log('Google AI вернул эхо/служебный текст — используем fallback', 'warn');
+        const planStep = planSteps[currentIteration - 1] || `шаг ${currentIteration}`;
+        promptFromArch = `Добавь улучшение для игры: ${planStep}. Сохрани текущую игру и внеси изменения.`;
+      }
+
+      if (currentIteration === 1) {
+        planSteps = parsePlanSteps(archClean);
+        log('План и промпт получены (' + archClean.length + ' симв.)', 'success');
+        log('Шагов в плане: ' + planSteps.length, 'info');
+
+        let stepPrompt = extractStepPrompt(archClean, 1);
+        if (isEchoOrServiceText(stepPrompt)) {
+          stepPrompt = `Сделай игру "${userTask}".`;
+        }
+
+        const firstPrompt = `Сделай игру на HTML (один файл .html, JS/CSS внутри). ${stepPrompt}${mobileRequirement()}`;
+        log('Шаг 2: Qwen пишет код...', 'info');
+        const code = await sendToQwen(firstPrompt);
+        currentCode = extractCleanHTML(code);
+      } else {
+        const planStep = planSteps[currentIteration - 1] || `шаг ${currentIteration} улучшения игры`;
+        let stepPrompt = extractStepPrompt(archClean, currentIteration);
+        if (isEchoOrServiceText(stepPrompt)) {
+          stepPrompt = `Улучши игру: ${planStep}.`;
+        }
+
+        log('Промпт шага ' + currentIteration + ' получен (' + stepPrompt.length + ' симв.)', 'success');
+        const qwenPrompt = `Улучши игру. Только HTML. ${stepPrompt}${mobileRequirement()}`;
+        log('Шаг 2: Qwen пишет код...', 'info');
+        const code = await sendToQwen(qwenPrompt);
+        const newCode = extractCleanHTML(code);
+
+        if (normalizeCode(newCode) === normalizeCode(currentCode)) {
+          log('Код не изменился, просим переписать...', 'warn');
+          const code2 = await sendToQwen(`Перепиши игру с заметными изменениями. Только HTML. ${stepPrompt}`);
+          currentCode = extractCleanHTML(code2);
+        } else {
+          currentCode = newCode;
+        }
+      }
+
+      previousCode = currentCode;
+      log('Код получен (' + currentCode.length + ' симв.)', 'success');
+
+      updateCodeViewer(currentCode);
+      log('Круг завершён.', 'success');
+    } catch (e) {
+      log('Ошибка: ' + (e?.message || e), 'error');
+    }
+  }
+
+  isRunning = false;
+  btnStart.style.display = 'block';
+  btnStop.style.display = 'none';
+  log('Марафон завершён.', 'success');
+}
+
+function stopAutopilot() {
+  isRunning = false;
+  btnStart.style.display = 'block';
+  btnStop.style.display = 'none';
+  log('Автопилот остановлен', 'warn');
+}
+
+function copyCode() {
+  if (!currentCode) { log('Кода нет', 'warn'); return; }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(currentCode).then(
+      () => log('Код скопирован', 'success'),
+      () => log('Не удалось скопировать', 'error')
+    );
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = currentCode;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); log('Код скопирован', 'success'); }
+    catch (e) { log('Не удалось скопировать', 'error'); }
+    document.body.removeChild(ta);
+  }
+}
+
+function downloadCode() {
+  if (!currentCode) { log('Кода нет', 'warn'); return; }
+  const blob = new Blob([currentCode], {type: 'text/html'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'game.html';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  log('Файл сохранён', 'success');
+}
+
+updateMobileFitLabel();
+</script>
+</body>
+</html>
