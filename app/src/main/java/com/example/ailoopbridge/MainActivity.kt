@@ -29,6 +29,7 @@ class MainActivity : AppCompatActivity() {
     private var lastAnswerText: String = ""
     private var stableCount: Int = 0
     private var previousQwenAnswer: String = ""
+    private var lastArchitectPrompt: String = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -135,6 +136,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun sendToArchitect(prompt: String, callbackId: String) {
             log("sendToArchitect called, len=${prompt.length}")
+            lastArchitectPrompt = prompt
             sendToWebView(architectWebView, prompt, callbackId, "__architectCallback", false)
         }
 
@@ -150,6 +152,44 @@ class MainActivity : AppCompatActivity() {
         fun showQwen() { runOnUiThread { showWebView("qwen") } }
         @JavascriptInterface
         fun showUi() { runOnUiThread { showWebView("ui") } }
+
+        @JavascriptInterface
+        fun debugQwenDom() {
+            qwenWebView.evaluateJavascript(
+                """
+                (function() {
+                    const out = [];
+                    const push = (label, els) => {
+                        out.push(label + ': ' + els.length);
+                        els.forEach((el, i) => {
+                            const r = el.getBoundingClientRect();
+                            out.push('  [' + i + '] tag=' + el.tagName +
+                                ' ce=' + (el.getAttribute('contenteditable') || '') +
+                                ' id=' + (el.id || '') +
+                                ' cls=' + (el.className || '').toString().slice(0, 60) +
+                                ' ph=' + (el.getAttribute('placeholder') || '') +
+                                ' aria=' + (el.getAttribute('aria-label') || '') +
+                                ' vis=' + (r.width > 0 && r.height > 0));
+                        });
+                    };
+                    push('textarea', document.querySelectorAll('textarea'));
+                    push('contenteditable', document.querySelectorAll('[contenteditable]'));
+                    push('input', document.querySelectorAll('input'));
+                    push('buttons', document.querySelectorAll('button, [role="button"]'));
+                    return out.join('\n');
+                })();
+                """.trimIndent()
+            ) { result ->
+                val text = decodeJsString(result)
+                log("QWEN DOM:\n$text")
+                runOnUiThread {
+                    uiWebView.evaluateJavascript(
+                        "console.log(${JSONObject.quote("QWEN DOM:\n$text")});",
+                        null
+                    )
+                }
+            }
+        }
     }
 
     private fun sendToWebView(
@@ -424,50 +464,15 @@ class MainActivity : AppCompatActivity() {
             val text = json?.optString("text", "") ?: ""
             val generating = json?.optBoolean("generating", false) ?: false
 
+            val isEchoArch = !useLastBlock && lastArchitectPrompt.isNotEmpty() &&
+                (text == lastArchitectPrompt || text.contains(lastArchitectPrompt.take(40)))
+
             val isOldQwen = useLastBlock && previousQwenAnswer.isNotEmpty() && text == previousQwenAnswer
 
-            if (text.length > 40 && !generating && !isOldQwen &&
+            if (text.length > 40 && !generating && !isOldQwen && !isEchoArch &&
                 !text.contains("Думает") && !text.contains("Thinking")) {
                 if (text == lastAnswerText) {
                     stableCount++
                     if (stableCount >= 4) {
                         lastAnswerText = ""
-                        stableCount = 0
-                        if (useLastBlock) previousQwenAnswer = text
-                        returnToUi(callbackId, text, "ok", callbackName)
-                        return@evaluateJavascript
-                    }
-                } else {
-                    lastAnswerText = text
-                    stableCount = 0
-                }
-            } else {
-                lastAnswerText = text
-                stableCount = 0
-            }
-
-            runOnUiThread {
-                uiWebView.postDelayed({
-                    waitForAnswer(target, callbackId, callbackName, attempt + 1, useLastBlock)
-                }, 500)
-            }
-        }
-    }
-
-    private fun decodeJsString(raw: String?): String {
-        if (raw == null || raw == "null") return ""
-        return try {
-            JSONObject("{\"v\":$raw}").getString("v")
-        } catch (e: Exception) {
-            raw
-        }
-    }
-
-    private fun returnToUi(callbackId: String, text: String, status: String, callbackName: String) {
-        runOnUiThread {
-            val js = "window.$callbackName && window.$callbackName(${JSONObject.quote(callbackId)}, ${JSONObject.quote(text)}, ${JSONObject.quote(status)});"
-            uiWebView.evaluateJavascript(js, null)
-            log("returned to UI: status=$status len=${text.length}")
-        }
-    }
-}
+                        stableCount 
