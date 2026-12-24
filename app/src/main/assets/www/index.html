@@ -375,4 +375,148 @@ function extractCleanHTML(text) {
 async function startAutopilot() {
   if (isRunning) return;
   userTask = document.getElementById('user-task').value.trim();
-  if (!userTask) { log('
+  if (!userTask) { log('Введите задачу', 'error'); return; }
+  maxIterations = parseInt(document.getElementById('loop-count').value, 10) || 1;
+
+  if (!window.AndroidBridge) {
+    log('AndroidBridge не найден! Запустите нативное APK.', 'error');
+    return;
+  }
+
+  isRunning = true;
+  currentIteration = 0;
+  planSteps = [];
+  previousCode = '';
+  currentCode = '';
+  updateCodeViewer('');
+  btnStart.style.display = 'none';
+  btnStop.style.display = 'block';
+
+  for (currentIteration = 1; currentIteration <= maxIterations && isRunning; currentIteration++) {
+    if (currentIteration > 1) {
+      log('Пауза 4 сек перед следующим кругом...', 'info');
+      await new Promise(r => setTimeout(r, 4000));
+    }
+
+    log(`--- КРУГ ${currentIteration} ИЗ ${maxIterations} ---`, 'info');
+
+    try {
+      log('Шаг 1: Архитектор...', 'info');
+
+      let archPrompt;
+      if (currentIteration === 1) {
+        archPrompt = `Выступи в роли архитектора в агентской среде и напиши план на ${maxIterations} кругов и подробный промпт для первого шага. Контекст: ${userTask}. Только HTML. Без лишних слов.`;
+      } else {
+        const planStep = planSteps[currentIteration - 1];
+        if (planStep) {
+          archPrompt = `Напиши подробный промпт для следующего пункта плана: ${planStep}. Только HTML. Без лишних слов.`;
+        } else {
+          archPrompt = `Напиши подробный промпт для шага ${currentIteration} улучшения игры. Только HTML. Без лишних слов.`;
+        }
+      }
+
+      const archRaw = await sendToArchitect(archPrompt);
+      let archClean = cleanArchitectAnswer(archRaw);
+      let promptFromArch = extractPromptOnly(archClean);
+
+      if (isEchoOrServiceText(promptFromArch)) {
+        log('Google AI вернул эхо/служебный текст — используем fallback', 'warn');
+        const planStep = planSteps[currentIteration - 1] || `шаг ${currentIteration}`;
+        promptFromArch = `Добавь улучшение для игры: ${planStep}. Сохрани текущую игру и внеси изменения.`;
+      }
+
+      if (currentIteration === 1) {
+        planSteps = parsePlanSteps(archClean);
+        log('План и промпт получены (' + archClean.length + ' симв.)', 'success');
+        log('Шагов в плане: ' + planSteps.length, 'info');
+
+        let stepPrompt = extractStepPrompt(archClean, 1);
+        if (isEchoOrServiceText(stepPrompt)) {
+          stepPrompt = `Сделай игру "${userTask}".`;
+        }
+
+        const firstPrompt = `Сделай игру на HTML (один файл .html, JS/CSS внутри). ${stepPrompt}${mobileRequirement()}`;
+        log('Шаг 2: Qwen пишет код...', 'info');
+        const code = await sendToQwen(firstPrompt);
+        currentCode = extractCleanHTML(code);
+      } else {
+        const planStep = planSteps[currentIteration - 1] || `шаг ${currentIteration} улучшения игры`;
+        let stepPrompt = extractStepPrompt(archClean, currentIteration);
+        if (isEchoOrServiceText(stepPrompt)) {
+          stepPrompt = `Улучши игру: ${planStep}.`;
+        }
+
+        log('Промпт шага ' + currentIteration + ' получен (' + stepPrompt.length + ' симв.)', 'success');
+        const qwenPrompt = `Улучши игру. Только HTML. ${stepPrompt}${mobileRequirement()}`;
+        log('Шаг 2: Qwen пишет код...', 'info');
+        const code = await sendToQwen(qwenPrompt);
+        const newCode = extractCleanHTML(code);
+
+        if (normalizeCode(newCode) === normalizeCode(currentCode)) {
+          log('Код не изменился, просим переписать...', 'warn');
+          const code2 = await sendToQwen(`Перепиши игру с заметными изменениями. Только HTML. ${stepPrompt}`);
+          currentCode = extractCleanHTML(code2);
+        } else {
+          currentCode = newCode;
+        }
+      }
+
+      previousCode = currentCode;
+      log('Код получен (' + currentCode.length + ' симв.)', 'success');
+
+      updateCodeViewer(currentCode);
+      log('Круг завершён.', 'success');
+    } catch (e) {
+      log('Ошибка: ' + (e?.message || e), 'error');
+    }
+  }
+
+  isRunning = false;
+  btnStart.style.display = 'block';
+  btnStop.style.display = 'none';
+  log('Марафон завершён.', 'success');
+}
+
+function stopAutopilot() {
+  isRunning = false;
+  btnStart.style.display = 'block';
+  btnStop.style.display = 'none';
+  log('Автопилот остановлен', 'warn');
+}
+
+function copyCode() {
+  if (!currentCode) { log('Кода нет', 'warn'); return; }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(currentCode).then(
+      () => log('Код скопирован', 'success'),
+      () => log('Не удалось скопировать', 'error')
+    );
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = currentCode;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); log('Код скопирован', 'success'); }
+    catch (e) { log('Не удалось скопировать', 'error'); }
+    document.body.removeChild(ta);
+  }
+}
+
+function downloadCode() {
+  if (!currentCode) { log('Кода нет', 'warn'); return; }
+  const blob = new Blob([currentCode], {type: 'text/html'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'game.htm
+document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  log('Файл сохранён', 'success');
+}
+
+updateMobileFitLabel();
+</script>
+</body>
+</html>
