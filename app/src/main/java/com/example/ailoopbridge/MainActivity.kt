@@ -169,14 +169,69 @@ class MainActivity : AppCompatActivity() {
                 ) { r -> previousQwenAnswer = decodeJsString(r) }
             }
 
-            val js = buildSendJs(prompt)
-            target.evaluateJavascript(js) { result ->
-                log("send result: $result")
-                if (result?.contains("no-input") == true) {
-                    returnToUi(callbackId, "", "no-input", callbackName)
-                    return@evaluateJavascript
+            waitForReadyBeforeSend(target, 0) {
+                val js = buildSendJs(prompt)
+                target.evaluateJavascript(js) { result ->
+                    log("send result: $result")
+                    if (result?.contains("no-input") == true || result?.contains("empty-input") == true) {
+                        uiWebView.postDelayed({
+                            val retryJs = buildSendJs(prompt)
+                            target.evaluateJavascript(retryJs) { result2 ->
+                                log("send retry result: $result2")
+                                if (result2?.contains("no-input") == true || result2?.contains("empty-input") == true) {
+                                    returnToUi(callbackId, "", "no-input", callbackName)
+                                } else {
+                                    waitForAnswer(target, callbackId, callbackName, 0, useLastBlock)
+                                }
+                            }
+                        }, 1000)
+                        return@evaluateJavascript
+                    }
+                    waitForAnswer(target, callbackId, callbackName, 0, useLastBlock)
                 }
-                waitForAnswer(target, callbackId, callbackName, 0, useLastBlock)
+            }
+        }
+    }
+
+    private fun waitForReadyBeforeSend(target: WebView, attempt: Int, onReady: () -> Unit) {
+        if (attempt > 120) {
+            onReady()
+            return
+        }
+        val js = """
+            (function() {
+                const stopSelectors = [
+                    'button[aria-label*="Stop" i]',
+                    'button[aria-label*="Останов" i]',
+                    'button[data-testid*="stop" i]'
+                ];
+                let generating = false;
+                for (const sel of stopSelectors) {
+                    try {
+                        const els = document.querySelectorAll(sel);
+                        for (const el of els) {
+                            if (el.offsetParent !== null && !el.disabled) {
+                                generating = true;
+                                break;
+                            }
+                        }
+                    } catch (e) {}
+                    if (generating) break;
+                }
+                return generating ? 'busy' : 'ready';
+            })();
+        """.trimIndent()
+
+        target.evaluateJavascript(js) { result ->
+            val state = decodeJsString(result)
+            if (state == "busy") {
+                runOnUiThread {
+                    uiWebView.postDelayed({
+                        waitForReadyBeforeSend(target, attempt + 1, onReady)
+                    }, 1000)
+                }
+            } else {
+                runOnUiThread { onReady() }
             }
         }
     }
@@ -234,6 +289,9 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: prompt}));
+
+                const afterInsert = (input.value || input.textContent || '').trim();
+                if (!afterInsert) return 'empty-input';
 
                 const clickSend = () => {
                     const tryFind = (root) => {
