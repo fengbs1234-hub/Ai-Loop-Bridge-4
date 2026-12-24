@@ -31,6 +31,7 @@
   .btn-stop { background: var(--accent-red); }
   .btn-test { background: var(--accent-orange); color: #000; }
   .btn-view { background: var(--card-bg); border: 1px solid var(--border); color: var(--text-main); }
+  .btn-clear { background: var(--accent-red); }
   .terminal { background: #000; border: 1px solid var(--border); border-radius: 10px; padding: 10px;
     height: 250px; overflow-y: auto; font-family: monospace; font-size: 0.85rem; color: var(--accent-green); }
   .log-entry { margin-bottom: 6px; border-bottom: 1px solid #111; padding-bottom: 4px; word-break: break-word; }
@@ -121,6 +122,7 @@
       <button class="btn btn-view" onclick="copyCode()">📋 Скопировать</button>
       <button class="btn btn-view" onclick="downloadCode()">💾 Скачать .html</button>
     </div>
+    <button class="btn btn-clear" onclick="clearCode()">🗑 Очистить код</button>
   </div>
 </main>
 
@@ -535,6 +537,13 @@ function downloadCode() {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
   log('Файл сохранён', 'success');
+}
+
+function clearCode() {
+  currentCode = '';
+  previousCode = '';
+  updateCodeViewer('');
+  log('Код очищен', 'warn');
 }
 
 updateMobileFitLabel();
