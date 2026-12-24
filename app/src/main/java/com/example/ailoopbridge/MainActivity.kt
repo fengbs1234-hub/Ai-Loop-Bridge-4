@@ -26,7 +26,6 @@ class MainActivity : AppCompatActivity() {
     private var architectLoaded = false
     private var qwenLoaded = false
 
-    // Для отслеживания стабильности ответа
     private var lastAnswerText: String = ""
     private var stableCount: Int = 0
 
@@ -34,9 +33,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         setContentView(root)
 
         uiWebView = WebView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }
@@ -107,9 +104,7 @@ class MainActivity : AppCompatActivity() {
         uiWebView.visibility = if (which == "ui") View.VISIBLE else View.GONE
         architectWebView.visibility = if (which == "arch") View.VISIBLE else View.GONE
         qwenWebView.visibility = if (which == "qwen") View.VISIBLE else View.GONE
-        if (which != "ui") {
-            CookieManager.getInstance().flush()
-        }
+        if (which != "ui") CookieManager.getInstance().flush()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -150,10 +145,8 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun showArchitect() { runOnUiThread { showWebView("arch") } }
-
         @JavascriptInterface
         fun showQwen() { runOnUiThread { showWebView("qwen") } }
-
         @JavascriptInterface
         fun showUi() { runOnUiThread { showWebView("ui") } }
     }
@@ -179,6 +172,11 @@ class MainActivity : AppCompatActivity() {
         return """
             (function() {
                 const prompt = $quotedPrompt;
+                function isVisible(el) {
+                    if (!el) return false;
+                    const r = el.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                }
                 const selectors = [
                     'textarea[name="q"]',
                     'input[name="q"]',
@@ -191,11 +189,13 @@ class MainActivity : AppCompatActivity() {
                 for (const sel of selectors) {
                     const els = document.querySelectorAll(sel);
                     for (const el of els) {
-                        if (el.offsetParent !== null) { input = el; break; }
+                        if (isVisible(el)) { input = el; break; }
                     }
                     if (input) break;
                 }
                 if (!input) return 'no-input';
+
+                try { input.scrollIntoView({block: 'center'}); } catch (e) {}
                 input.focus();
 
                 if (input.tagName === 'TEXTAREA' || input.tagName === 'INPUT') {
@@ -237,7 +237,7 @@ class MainActivity : AppCompatActivity() {
                             try {
                                 const els = root.querySelectorAll(sel);
                                 for (const el of els) {
-                                    if (el.offsetParent !== null && !el.disabled && el.getAttribute('aria-disabled') !== 'true') {
+                                    if (isVisible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true') {
                                         return el;
                                     }
                                 }
@@ -248,7 +248,7 @@ class MainActivity : AppCompatActivity() {
 
                     let btn = null;
                     let cur = input;
-                    for (let i = 0; i < 6 && cur && !btn; i++) {
+                    for (let i = 0; i < 8 && cur && !btn; i++) {
                         cur = cur.parentElement;
                         btn = tryFind(cur);
                     }
@@ -275,7 +275,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun waitForAnswer(target: WebView, callbackId: String, callbackName: String, attempt: Int) {
-        if (attempt > 360) { // ~3 минуты
+        if (attempt > 360) {
             lastAnswerText = ""
             stableCount = 0
             returnToUi(callbackId, "", "timeout", callbackName)
@@ -333,7 +333,7 @@ class MainActivity : AppCompatActivity() {
             if (text.length > 40 && !generating && !text.contains("Думает") && !text.contains("Thinking")) {
                 if (text == lastAnswerText) {
                     stableCount++
-                    if (stableCount >= 4) { // 2 секунды стабильности
+                    if (stableCount >= 4) {
                         lastAnswerText = ""
                         stableCount = 0
                         returnToUi(callbackId, text, "ok", callbackName)
