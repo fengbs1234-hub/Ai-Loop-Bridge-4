@@ -64,6 +64,9 @@
   }
   .row { display: flex; gap: 8px; margin-top: 10px; }
   .row .btn { margin-top: 0; }
+  .slider-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .slider-row input[type="range"] { flex: 1; }
+  .slider-val { min-width: 90px; font-size: 0.85rem; color: var(--text-muted); }
 </style>
 </head>
 <body>
@@ -93,6 +96,12 @@
         <option value="10">10 кругов (Марафон)</option>
         <option value="25">25 кругов (Хардкор)</option>
       </select>
+    </div>
+
+    <div>
+      <label>📱 Адаптация под телефон</label>
+      <input type="range" id="mobile-fit" min="0" max="100" value="80" oninput="updateMobileFitLabel()">
+      <div class="slider-val" id="mobile-fit-label">80% — телефон</div>
     </div>
 
     <button id="btn-start" class="btn btn-start" onclick="startAutopilot()">🚀 ЗАПУСТИТЬ С НУЛЯ</button>
@@ -130,6 +139,7 @@ let isRunning = false;
 let currentCode = '';
 let previousCode = '';
 let plan = '';
+let planSteps = [];
 let currentIteration = 0;
 let maxIterations = 1;
 let userTask = '';
@@ -139,6 +149,16 @@ const codeViewer = document.getElementById('code-viewer');
 const codeStats = document.getElementById('code-stats');
 const btnStart = document.getElementById('btn-start');
 const btnStop = document.getElementById('btn-stop');
+const mobileFit = document.getElementById('mobile-fit');
+const mobileFitLabel = document.getElementById('mobile-fit-label');
+
+function updateMobileFitLabel() {
+  const v = parseInt(mobileFit.value, 10);
+  let label = 'ПК (desktop)';
+  if (v >= 70) label = 'Телефон (mobile-first)';
+  else if (v >= 35) label = 'Адаптивный';
+  mobileFitLabel.textContent = `${v}% — ${label}`;
+}
 
 function log(msg, type = 'info') {
   const time = new Date().toLocaleTimeString();
@@ -185,6 +205,21 @@ function cleanArchitectAnswer(text) {
   t = t.replace(/\n{3,}/g, '\n\n').trim();
   if (t.length > 1500) t = t.slice(0, 1500);
   return t;
+}
+
+function normalizeCode(c) {
+  return (c || '').replace(/\s+/g, ' ').trim();
+}
+
+function mobileRequirement() {
+  const v = parseInt(mobileFit.value, 10);
+  if (v >= 70) {
+    return `\nТРЕБОВАНИЯ К ТЕЛЕФОНУ (mobile-first):\n- viewport: width=device-width, initial-scale=1, user-scalable=no.\n- Управление ТОЛЬКО touch-событиями (touchstart/touchmove/touchend), без мыши/hover.\n- Крупные кнопки (минимум 48px), элементы не выходят за экран, нет горизонтального скролла.\n- Портретная ориентация, canvas/игра масштабируются под экран телефона.\n- Шрифты и отступы под небольшие экраны.`;
+  }
+  if (v >= 35) {
+    return `\nТребования к адаптивности: корректно работать и на телефоне, и на ПК (touch + мышь, viewport, без горизонтального скролла).`;
+  }
+  return `\nПлатформа: ПК (desktop). Мышь/клавиатура, без требований к touch.`;
 }
 
 // ======================= BRIDGE =======================
@@ -261,6 +296,15 @@ function extractCleanHTML(text) {
   return end === -1 ? clean.substring(start).trim() : clean.substring(start, end + 7).trim();
 }
 
+function parsePlanSteps(planText) {
+  const planPart = (planText.split(/ПЛАН:/i)[1] || '').trim();
+  if (!planPart) return [];
+  return planPart
+    .split(/\n/)
+    .map(l => l.replace(/^\s*Шаг\s*\d+\s*[:\-]\s*/i, '').trim())
+    .filter(Boolean);
+}
+
 async function startAutopilot() {
   if (isRunning) return;
   userTask = document.getElementById('user-task').value.trim();
@@ -275,6 +319,7 @@ async function startAutopilot() {
   isRunning = true;
   currentIteration = 0;
   plan = '';
+  planSteps = [];
   previousCode = '';
   currentCode = '';
   updateCodeViewer('');
@@ -308,10 +353,12 @@ async function startAutopilot() {
 - Только этот формат, без markdown, кода, HTML, приветствий.
 - Каждый шаг плана — одно короткое предложение.`;
       } else {
-        tzPrompt = `Продолжаем по плану. Посмотри на свой прошлый ответ и историю чата.
-Выполняем ШАГ ${currentIteration} из ${maxIterations}.
-Опиши ТОЛЬКО ТЗ для этого шага: что улучшить/исправить в игре.
-Ответь только текстом ТЗ, без markdown, кода, HTML. Максимум 400 символов.`;
+        const planStep = planSteps[currentIteration - 1] || '';
+        if (planStep) {
+          tzPrompt = `Разверни в ТЗ следующий шаг улучшения игры: "${planStep}". Ответь только текстом ТЗ, без markdown, кода, HTML. Максимум 400 символов.`;
+        } else {
+          tzPrompt = `Предложи следующее улучшение для игры (шаг ${currentIteration}). Ответь только текстом ТЗ, без markdown, кода, HTML. Максимум 400 символов.`;
+        }
       }
 
       const tzRaw = await sendToArchitect(tzPrompt);
@@ -320,11 +367,13 @@ async function startAutopilot() {
       let stepTZ = '';
       if (currentIteration === 1) {
         plan = tzClean;
-        log('План и ТЗ получены (' + plan.length + ' симв.)', 'success');
-        log('План: ' + plan.slice(0, 300).replace(/\n/g, ' | '), 'info');
-        const idx = tzClean.indexOf('ПЛАН:');
-        stepTZ = idx !== -1 ? tzClean.slice(0, idx) : tzClean;
+        const idx = plan.indexOf('ПЛАН:');
+        stepTZ = idx !== -1 ? plan.slice(0, idx) : plan;
         stepTZ = stepTZ.replace(/^ТЗ:\s*/i, '').trim();
+        planSteps = parsePlanSteps(plan);
+        log('План и ТЗ получены (' + plan.length + ' симв.)', 'success');
+        log('Шагов в плане: ' + planSteps.length, 'info');
+        log('План: ' + plan.slice(0, 300).replace(/\n/g, ' | '), 'info');
       } else {
         stepTZ = tzClean;
         log('ТЗ шага ' + currentIteration + ' получено (' + stepTZ.length + ' симв.)', 'success');
@@ -332,23 +381,24 @@ async function startAutopilot() {
 
       log('Шаг 2: Qwen пишет код...', 'info');
 
+      const mobileReq = mobileRequirement();
       let codePrompt;
       if (currentIteration === 1) {
-        codePrompt = `Напиши игру по этому ТЗ. Ответь ТОЛЬКО полным HTML-файлом с <!DOCTYPE html>...</html>, без пояснений.
+        codePrompt = `Напиши игру по этому ТЗ. Ответь ТОЛЬКО полным HTML-файлом с <!DOCTYPE html>...</html>, без пояснений.${mobileReq}
 ТЗ: ${stepTZ}`;
       } else {
-        codePrompt = `Улучши игру по этому ТЗ. Код должен отличаться от прошлой версии: внеси реальные улучшения/исправления.
-Ответь ТОЛЬКО полным HTML-файлом с <!DOCTYPE html>...</html>, без пояснений.
+        codePrompt = `Улучши игру по этому ТЗ. Это шаг ${currentIteration} из ${maxIterations}. Код должен заметно отличаться от прошлой версии: внеси конкретные изменения по ТЗ.
+Ответь ТОЛЬКО полным HTML-файлом с <!DOCTYPE html>...</html>, без пояснений.${mobileReq}
 ТЗ: ${stepTZ}`;
       }
 
       const code = await sendToQwen(codePrompt);
       const newCode = extractCleanHTML(code);
 
-      if (newCode === currentCode && currentIteration > 1) {
+      if (normalizeCode(newCode) === normalizeCode(currentCode) && currentIteration > 1) {
         log('Предупреждение: код не изменился. Просим Qwen переписать с изменениями...', 'warn');
         const retryPrompt = `Перепиши игру с заметными изменениями по этому ТЗ. Код должен отличаться от прошлого.
-Ответь ТОЛЬКО HTML.
+Ответь ТОЛЬКО HTML.${mobileReq}
 ТЗ: ${stepTZ}`;
         const code2 = await sendToQwen(retryPrompt);
         currentCode = extractCleanHTML(code2);
@@ -410,6 +460,9 @@ function downloadCode() {
   URL.revokeObjectURL(url);
   log('Файл сохранён', 'success');
 }
+
+// инициализация подписи ползунка
+updateMobileFitLabel();
 </script>
 </body>
 </html>
