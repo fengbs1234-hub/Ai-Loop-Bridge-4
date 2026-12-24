@@ -64,9 +64,8 @@
   }
   .row { display: flex; gap: 8px; margin-top: 10px; }
   .row .btn { margin-top: 0; }
-  .slider-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
-  .slider-row input[type="range"] { flex: 1; }
-  .slider-val { min-width: 90px; font-size: 0.85rem; color: var(--text-muted); }
+  .slider-val { font-size: 0.85rem; color: var(--text-muted); margin-top: 4px; }
+  input[type="range"] { width: 100%; }
 </style>
 </head>
 <body>
@@ -82,8 +81,8 @@
     </div>
 
     <div style="margin-top:15px;">
-      <label>🎯 Задача / Идея проекта</label>
-      <textarea id="user-task" placeholder="Например: Майнкрафт вид сбоку на Canvas..."></textarea>
+      <label>🎯 Контекст / Идея проекта</label>
+      <textarea id="user-task" placeholder="Например: Сделай шахматы с хорошей графикой и доской..."></textarea>
     </div>
 
     <div>
@@ -138,7 +137,6 @@
 let isRunning = false;
 let currentCode = '';
 let previousCode = '';
-let plan = '';
 let planSteps = [];
 let currentIteration = 0;
 let maxIterations = 1;
@@ -194,7 +192,7 @@ function updateCodeViewer(code) {
   codeStats.textContent = `${lines} строк | ${chars} символов`;
 }
 
-function cleanArchitectAnswer(text) {
+function cleanAnswer(text) {
   if (!text) return '';
   let t = text.trim();
   t = t.replace(/```[a-z]*\s*/gi, '').replace(/```/g, '');
@@ -269,19 +267,13 @@ function testBridge() {
 }
 
 function showArchitect() {
-  if (window.AndroidBridge && window.AndroidBridge.showArchitect) {
-    window.AndroidBridge.showArchitect();
-  }
+  if (window.AndroidBridge && window.AndroidBridge.showArchitect) window.AndroidBridge.showArchitect();
 }
 function showQwen() {
-  if (window.AndroidBridge && window.AndroidBridge.showQwen) {
-    window.AndroidBridge.showQwen();
-  }
+  if (window.AndroidBridge && window.AndroidBridge.showQwen) window.AndroidBridge.showQwen();
 }
 function showUi() {
-  if (window.AndroidBridge && window.AndroidBridge.showUi) {
-    window.AndroidBridge.showUi();
-  }
+  if (window.AndroidBridge && window.AndroidBridge.showUi) window.AndroidBridge.showUi();
 }
 
 // ======================= AUTOPILOT =======================
@@ -297,7 +289,7 @@ function extractCleanHTML(text) {
 }
 
 function parsePlanSteps(planText) {
-  const planPart = (planText.split(/ПЛАН:/i)[1] || '').trim();
+  const planPart = (planText.split(/ПЛАН:/i)[1] || planText).trim();
   if (!planPart) return [];
   return planPart
     .split(/\n/)
@@ -318,7 +310,6 @@ async function startAutopilot() {
 
   isRunning = true;
   currentIteration = 0;
-  plan = '';
   planSteps = [];
   previousCode = '';
   currentCode = '';
@@ -335,75 +326,43 @@ async function startAutopilot() {
     log(`--- КРУГ ${currentIteration} ИЗ ${maxIterations} ---`, 'info');
 
     try {
-      log('Шаг 1: Архитектор составляет ТЗ...', 'info');
+      log('Шаг 1: Архитектор...', 'info');
 
-      let tzPrompt;
+      let archPrompt;
       if (currentIteration === 1) {
-        tzPrompt = `Ты — архитектор. Составь ТЗ для игры: "${userTask}" и план из ${maxIterations} шагов улучшения.
+        archPrompt = `Выступи в роли архитектора в агентской среде и напиши план на ${maxIterations} кругов и подробный промпт для первого шага. Контекст: ${userTask}. Без лишних слов.`;
 
-ФОРМАТ ОТВЕТА (строго):
-ТЗ: <текст ТЗ для первого шага, максимум 400 символов>
-ПЛАН:
-Шаг 1: <кратко>
-Шаг 2: <кратко>
-...
-Шаг ${maxIterations}: <кратко>
-
-ПРАВИЛА:
-- Только этот формат, без markdown, кода, HTML, приветствий.
-- Каждый шаг плана — одно короткое предложение.`;
-      } else {
-        const planStep = planSteps[currentIteration - 1] || '';
-        if (planStep) {
-          tzPrompt = `Разверни в ТЗ следующий шаг улучшения игры: "${planStep}". Ответь только текстом ТЗ, без markdown, кода, HTML. Максимум 400 символов.`;
-        } else {
-          tzPrompt = `Предложи следующее улучшение для игры (шаг ${currentIteration}). Ответь только текстом ТЗ, без markdown, кода, HTML. Максимум 400 символов.`;
-        }
-      }
-
-      const tzRaw = await sendToArchitect(tzPrompt);
-      const tzClean = cleanArchitectAnswer(tzRaw);
-
-      let stepTZ = '';
-      if (currentIteration === 1) {
-        plan = tzClean;
-        const idx = plan.indexOf('ПЛАН:');
-        stepTZ = idx !== -1 ? plan.slice(0, idx) : plan;
-        stepTZ = stepTZ.replace(/^ТЗ:\s*/i, '').trim();
-        planSteps = parsePlanSteps(plan);
-        log('План и ТЗ получены (' + plan.length + ' симв.)', 'success');
+        const archRaw = await sendToArchitect(archPrompt);
+        const archClean = cleanAnswer(archRaw);
+        planSteps = parsePlanSteps(archClean);
+        log('План и промпт получены (' + archClean.length + ' симв.)', 'success');
         log('Шагов в плане: ' + planSteps.length, 'info');
-        log('План: ' + plan.slice(0, 300).replace(/\n/g, ' | '), 'info');
+
+        // Первый промпт для Qwen: всё как раньше (контекст + промпт + платформа)
+        log('Шаг 2: Qwen пишет код...', 'info');
+        const firstPrompt = `Сделай игру по этому ТЗ: ${archClean}. Ответь ТОЛЬКО полным HTML-файлом с <!DOCTYPE html>...</html>, без пояснений.${mobileRequirement()}`;
+        const code = await sendToQwen(firstPrompt);
+        currentCode = extractCleanHTML(code);
       } else {
-        stepTZ = tzClean;
-        log('ТЗ шага ' + currentIteration + ' получено (' + stepTZ.length + ' симв.)', 'success');
-      }
+        const planStep = planSteps[currentIteration - 1] || `шаг ${currentIteration} плана`;
+        archPrompt = `Напиши подробный промпт для следующего пункта плана: ${planStep}. Без лишних слов.`;
 
-      log('Шаг 2: Qwen пишет код...', 'info');
+        const archRaw = await sendToArchitect(archPrompt);
+        const cleanPrompt = cleanAnswer(archRaw);
+        log('Промпт шага ' + currentIteration + ' получен (' + cleanPrompt.length + ' симв.)', 'success');
 
-      const mobileReq = mobileRequirement();
-      let codePrompt;
-      if (currentIteration === 1) {
-        codePrompt = `Напиши игру по этому ТЗ. Ответь ТОЛЬКО полным HTML-файлом с <!DOCTYPE html>...</html>, без пояснений.${mobileReq}
-ТЗ: ${stepTZ}`;
-      } else {
-        codePrompt = `Улучши игру по этому ТЗ. Это шаг ${currentIteration} из ${maxIterations}. Код должен заметно отличаться от прошлой версии: внеси конкретные изменения по ТЗ.
-Ответь ТОЛЬКО полным HTML-файлом с <!DOCTYPE html>...</html>, без пояснений.${mobileReq}
-ТЗ: ${stepTZ}`;
-      }
+        // Qwen получает ТОЛЬКО чистый промпт от архитектора, без приставок
+        log('Шаг 2: Qwen пишет код...', 'info');
+        const code = await sendToQwen(cleanPrompt);
+        const newCode = extractCleanHTML(code);
 
-      const code = await sendToQwen(codePrompt);
-      const newCode = extractCleanHTML(code);
-
-      if (normalizeCode(newCode) === normalizeCode(currentCode) && currentIteration > 1) {
-        log('Предупреждение: код не изменился. Просим Qwen переписать с изменениями...', 'warn');
-        const retryPrompt = `Перепиши игру с заметными изменениями по этому ТЗ. Код должен отличаться от прошлого.
-Ответь ТОЛЬКО HTML.${mobileReq}
-ТЗ: ${stepTZ}`;
-        const code2 = await sendToQwen(retryPrompt);
-        currentCode = extractCleanHTML(code2);
-      } else {
-        currentCode = newCode;
+        if (normalizeCode(newCode) === normalizeCode(currentCode)) {
+          log('Код не изменился, просим переписать...', 'warn');
+          const code2 = await sendToQwen(`Перепиши игру с заметными изменениями: ${cleanPrompt}`);
+          currentCode = extractCleanHTML(code2);
+        } else {
+          currentCode = newCode;
+        }
       }
 
       previousCode = currentCode;
@@ -461,7 +420,6 @@ function downloadCode() {
   log('Файл сохранён', 'success');
 }
 
-// инициализация подписи ползунка
 updateMobileFitLabel();
 </script>
 </body>
