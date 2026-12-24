@@ -198,12 +198,25 @@ function cleanArchitectAnswer(text) {
 
   t = t.replace(/```[\s\S]*?```/g, '');
   t = t.replace(/```[a-z]*\s*/gi, '').replace(/```/g, '');
+
   t = t.replace(/^(google\s*ai|режим\s*ии|поиск|ии-режим|чат в режиме ии)\s*:?\s*/gim, '');
+  t = t.replace(/use code with caution\.?/gi, '');
+  t = t.replace(/ai responses may include mistakes\.?/gi, '');
+  t = t.replace(/learn more/gi, '');
   t = t.replace(/^(вот|конечно|разумеется|хорошо|готово)[^\n]*\n?/gi, '');
+
+  // Если Google вернул HTML-документ — вытащить текст
+  if (/<!doctype\s+html|<html[\s>]/i.test(t)) {
+    t = t.replace(/<!doctype[^>]*>/gi, '');
+    t = t.replace(/<\/?(html|head|body|article|section|div|span|p|ul|ol|li|h[1-6]|strong|em|code|pre|br)[^>]*>/gi, '\n');
+    t = t.replace(/<[^>]+>/g, ' ');
+    t = t.replace(/&nbsp;/g, ' ');
+    t = t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  }
+
   t = t.replace(/^#{1,6}\s*/gm, '');
   t = t.replace(/^[-*•]\s+/gm, '');
   t = t.replace(/^>\s*/gm, '');
-  t = t.replace(/<[^>]+>/g, '');
 
   t = t.split('\n').filter(line => {
     const l = line.trim().toLowerCase();
@@ -217,6 +230,10 @@ function cleanArchitectAnswer(text) {
     if (l.includes('import ')) return false;
     if (l.startsWith('class ') || l.startsWith('function ') || l.startsWith('const ') || l.startsWith('let ')) return false;
     if (l.startsWith('//') || l.startsWith('/*')) return false;
+    if (l.includes('план разработки')) return false;
+    if (l.includes('архитектурный план')) return false;
+    if (l.includes('ролевая модель')) return false;
+    if (l.includes('критерии готовности')) return false;
     return true;
   }).join('\n').trim();
 
@@ -233,20 +250,25 @@ function isEchoOrServiceText(text) {
   if (l.includes('чат в режиме ии')) return true;
   if (l.includes('выступи в роли')) return true;
   if (l.includes('план разработки')) return true;
+  if (l.includes('архитектурный план')) return true;
   return false;
 }
 
 function extractPromptOnly(text) {
   let t = cleanArchitectAnswer(text);
+
   const m = t.match(/(?:промпт|тз|задание)\s*:\s*([\s\S]+)/i);
   if (m && m[1].trim().length > 20) {
     t = m[1].trim();
   }
+
   t = t.replace(/^(вот|конечно|разумеется|хорошо)[^\n]*\n?/gi, '').trim();
+
   const sentences = t.split(/(?<=[.!?])\s+/).filter(s => s.trim().length > 10);
-  if (sentences.length > 6) {
-    t = sentences.slice(0, 6).join(' ');
+  if (sentences.length > 5) {
+    t = sentences.slice(0, 5).join(' ');
   }
+
   if (t.length > 700) t = t.slice(0, 700);
   return t;
 }
@@ -405,13 +427,13 @@ async function startAutopilot() {
 
       let archPrompt;
       if (currentIteration === 1) {
-        archPrompt = `Выступи в роли архитектора в агентской среде и напиши план на ${maxIterations} кругов и подробный промпт для первого шага. Контекст: ${userTask}. Только HTML. Без лишних слов.`;
+        archPrompt = `Выступи в роли архитектора в агентской среде и напиши план на ${maxIterations} кругов и подробный промпт для первого шага. Контекст: ${userTask}. Ответь ТОЛЬКО текстом, без HTML-тегов, без <!DOCTYPE>, без <article>, без кода. Без лишних слов.`;
       } else {
         const planStep = planSteps[currentIteration - 1];
         if (planStep) {
-          archPrompt = `Напиши подробный промпт для следующего пункта плана: ${planStep}. Только HTML. Без лишних слов.`;
+          archPrompt = `Напиши подробный промпт для следующего пункта плана: ${planStep}. Ответь ТОЛЬКО текстом, без HTML-тегов и кода. Без лишних слов.`;
         } else {
-          archPrompt = `Напиши подробный промпт для шага ${currentIteration} улучшения игры. Только HTML. Без лишних слов.`;
+          archPrompt = `Напиши подробный промпт для шага ${currentIteration} улучшения игры. Ответь ТОЛЬКО текстом, без HTML-тегов и кода. Без лишних слов.`;
         }
       }
 
@@ -481,6 +503,13 @@ function stopAutopilot() {
   isRunning = false;
   btnStart.style.display = 'block';
   btnStop.style.display = 'none';
+  log('Марафон завершён.', 'success');
+}
+
+function stopAutopilot() {
+  isRunning = false;
+  btnStart.style.display = 'block';
+  btnStop.style.display = 'none';
   log('Автопилот остановлен', 'warn');
 }
 
@@ -508,7 +537,7 @@ function downloadCode() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-    a.download = 'game.html';
+  a.download = 'game.html';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
