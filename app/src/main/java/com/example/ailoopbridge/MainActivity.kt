@@ -284,21 +284,23 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function() {
                 const selectors = [
-                    '[data-attrid]',
-                    '.MjjYud',
-                    '[data-snc]',
-                    'div[jsname]',
+                    '[data-message-author-role="assistant"]',
+                    '.qwen-markdown',
                     '.markdown',
                     '.prose',
                     '.message-content',
-                    '.qwen-markdown'
+                    '[data-attrid]',
+                    '.MjjYud',
+                    '[data-snc]',
+                    'div[jsname]'
                 ];
-                let best = '';
+                let last = '';
                 for (const sel of selectors) {
                     const blocks = document.querySelectorAll(sel);
-                    for (const b of blocks) {
+                    if (blocks.length > 0) {
+                        const b = blocks[blocks.length - 1];
                         const t = (b.innerText || b.textContent || '').trim();
-                        if (t.length > best.length) best = t;
+                        if (t.length > last.length) last = t;
                     }
                 }
                 const stopSelectors = [
@@ -320,7 +322,7 @@ class MainActivity : AppCompatActivity() {
                     } catch (e) {}
                     if (generating) break;
                 }
-                return JSON.stringify({text: best, generating: generating});
+                return JSON.stringify({text: last, generating: generating});
             })();
         """.trimIndent()
 
