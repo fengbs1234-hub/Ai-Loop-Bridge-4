@@ -134,13 +134,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun sendToArchitect(prompt: String, callbackId: String) {
             log("sendToArchitect called, len=${prompt.length}")
-            sendToWebView(architectWebView, prompt, callbackId, "__architectCallback")
+            sendToWebView(architectWebView, prompt, callbackId, "__architectCallback", false)
         }
 
         @JavascriptInterface
         fun sendToQwen(prompt: String, callbackId: String) {
             log("sendToQwen called, len=${prompt.length}")
-            sendToWebView(qwenWebView, prompt, callbackId, "__qwenCallback")
+            sendToWebView(qwenWebView, prompt, callbackId, "__qwenCallback", true)
         }
 
         @JavascriptInterface
@@ -151,7 +151,13 @@ class MainActivity : AppCompatActivity() {
         fun showUi() { runOnUiThread { showWebView("ui") } }
     }
 
-    private fun sendToWebView(target: WebView, prompt: String, callbackId: String, callbackName: String) {
+    private fun sendToWebView(
+        target: WebView,
+        prompt: String,
+        callbackId: String,
+        callbackName: String,
+        useLastBlock: Boolean
+    ) {
         runOnUiThread {
             lastAnswerText = ""
             stableCount = 0
@@ -162,7 +168,7 @@ class MainActivity : AppCompatActivity() {
                     returnToUi(callbackId, "", "no-input", callbackName)
                     return@evaluateJavascript
                 }
-                waitForAnswer(target, callbackId, callbackName, 0)
+                waitForAnswer(target, callbackId, callbackName, 0, useLastBlock)
             }
         }
     }
@@ -274,7 +280,13 @@ class MainActivity : AppCompatActivity() {
         """.trimIndent()
     }
 
-    private fun waitForAnswer(target: WebView, callbackId: String, callbackName: String, attempt: Int) {
+    private fun waitForAnswer(
+        target: WebView,
+        callbackId: String,
+        callbackName: String,
+        attempt: Int,
+        useLastBlock: Boolean
+    ) {
         if (attempt > 360) {
             lastAnswerText = ""
             stableCount = 0
@@ -294,15 +306,19 @@ class MainActivity : AppCompatActivity() {
                     '[data-snc]',
                     'div[jsname]'
                 ];
+                let best = '';
                 let last = '';
                 for (const sel of selectors) {
                     const blocks = document.querySelectorAll(sel);
-                    if (blocks.length > 0) {
-                        const b = blocks[blocks.length - 1];
+                    for (const b of blocks) {
                         const t = (b.innerText || b.textContent || '').trim();
-                        if (t.length > last.length) last = t;
+                        if (t.length > best.length) best = t;
+                        if (t.length > 0) last = t;
                     }
                 }
+                const useLast = ${if (useLastBlock) "true" else "false"};
+                const text = useLast ? last : best;
+
                 const stopSelectors = [
                     'button[aria-label*="Stop" i]',
                     'button[aria-label*="Останов" i]',
@@ -322,7 +338,7 @@ class MainActivity : AppCompatActivity() {
                     } catch (e) {}
                     if (generating) break;
                 }
-                return JSON.stringify({text: last, generating: generating});
+                return JSON.stringify({text: text, generating: generating});
             })();
         """.trimIndent()
 
@@ -352,7 +368,7 @@ class MainActivity : AppCompatActivity() {
 
             runOnUiThread {
                 uiWebView.postDelayed({
-                    waitForAnswer(target, callbackId, callbackName, attempt + 1)
+                    waitForAnswer(target, callbackId, callbackName, attempt + 1, useLastBlock)
                 }, 500)
             }
         }
