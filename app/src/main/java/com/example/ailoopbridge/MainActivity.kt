@@ -460,7 +460,7 @@ class MainActivity : AppCompatActivity() {
 
         target.evaluateJavascript(js) { result ->
             val raw = decodeJsString(result)
-            val json = try { JSONObject(raw) } catch (e: Exception) { null }
+            val json: JSONObject? = try { JSONObject(raw) } catch (e: Exception) { null }
             val text = json?.optString("text", "") ?: ""
             val generating = json?.optBoolean("generating", false) ?: false
 
@@ -475,4 +475,42 @@ class MainActivity : AppCompatActivity() {
                     stableCount++
                     if (stableCount >= 4) {
                         lastAnswerText = ""
-                        stableCount 
+                       stableCount = 0
+                        if (useLastBlock) previousQwenAnswer = text
+                        returnToUi(callbackId, text, "ok", callbackName)
+                        return@evaluateJavascript
+                    }
+                } else {
+                    lastAnswerText = text
+                    stableCount = 0
+                }
+            } else {
+                lastAnswerText = text
+                stableCount = 0
+            }
+
+            runOnUiThread {
+                uiWebView.postDelayed({
+                    waitForAnswer(target, callbackId, callbackName, attempt + 1, useLastBlock)
+                }, 500)
+            }
+        }
+    }
+
+    private fun decodeJsString(raw: String?): String {
+        if (raw == null || raw == "null") return ""
+        return try {
+            JSONObject("{\"v\":$raw}").getString("v")
+        } catch (e: Exception) {
+            raw
+        }
+    }
+
+    private fun returnToUi(callbackId: String, text: String, status: String, callbackName: String) {
+        runOnUiThread {
+            val js = "window.$callbackName && window.$callbackName(${JSONObject.quote(callbackId)}, ${JSONObject.quote(text)}, ${JSONObject.quote(status)});"
+            uiWebView.evaluateJavascript(js, null)
+            log("returned to UI: status=$status len=${text.length}")
+        }
+    }
+}
