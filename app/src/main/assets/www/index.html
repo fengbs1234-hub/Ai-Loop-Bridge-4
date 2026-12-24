@@ -141,6 +141,7 @@ let planSteps = [];
 let currentIteration = 0;
 let maxIterations = 1;
 let userTask = '';
+let firstPromptText = '';
 
 const terminal = document.getElementById('terminal');
 const codeViewer = document.getElementById('code-viewer');
@@ -198,7 +199,7 @@ function cleanArchitectAnswer(text) {
 
   t = t.replace(/```[\s\S]*?```/g, '');
   t = t.replace(/```[a-z]*\s*/gi, '').replace(/```/g, '');
-  t = t.replace(/^(google\s*ai|режим\s*ии|поиск|ии-режим)\s*:?\s*$/gim, '');
+  t = t.replace(/^(google\s*ai|режим\s*ии|поиск|ии-режим|чат в режиме ии)\s*:?\s*/gim, '');
   t = t.replace(/^(вот|конечно|разумеется|хорошо|готово)[^\n]*\n?/gi, '');
   t = t.replace(/^#{1,6}\s*/gm, '');
   t = t.replace(/^[-*•]\s+/gm, '');
@@ -223,6 +224,17 @@ function cleanArchitectAnswer(text) {
   t = t.replace(/\n{3,}/g, '\n\n').trim();
   if (t.length > 1200) t = t.slice(0, 1200);
   return t;
+}
+
+function isEchoOrServiceText(text) {
+  const l = (text || '').toLowerCase();
+  if (!l) return true;
+  if (l.includes('напиши подробный промпт')) return true;
+  if (l.includes('без лишних слов')) return true;
+  if (l.includes('только html')) return true;
+  if (l.includes('чат в режиме ии')) return true;
+  if (l.includes('шаг 2 улучшения')) return true;
+  return false;
 }
 
 function extractPromptOnly(text) {
@@ -356,6 +368,7 @@ async function startAutopilot() {
   planSteps = [];
   previousCode = '';
   currentCode = '';
+  firstPromptText = '';
   updateCodeViewer('');
   btnStart.style.display = 'none';
   btnStop.style.display = 'block';
@@ -384,29 +397,35 @@ async function startAutopilot() {
       }
 
       const archRaw = await sendToArchitect(archPrompt);
-      const archClean = cleanArchitectAnswer(archRaw);
+      let archClean = cleanArchitectAnswer(archRaw);
+      let promptFromArch = extractPromptOnly(archClean);
+
+      if (isEchoOrServiceText(promptFromArch)) {
+        log('Google AI вернул эхо/служебный текст — используем fallback', 'warn');
+        const planStep = planSteps[currentIteration - 1] || `шаг ${currentIteration}`;
+        promptFromArch = `Добавь улучшение для игры: ${planStep}. Сохрани текущую игру и внеси изменения.`;
+      }
 
       if (currentIteration === 1) {
         planSteps = parsePlanSteps(archClean);
+        firstPromptText = promptFromArch;
         log('План и промпт получены (' + archClean.length + ' симв.)', 'success');
         log('Шагов в плане: ' + planSteps.length, 'info');
 
-        const firstPrompt = `Сделай игру на HTML (один файл .html, JS/CSS внутри). ${extractPromptOnly(archClean)}${mobileRequirement()}`;
+        const firstPrompt = `Сделай игру на HTML (один файл .html, JS/CSS внутри). ${promptFromArch}${mobileRequirement()}`;
         log('Шаг 2: Qwen пишет код...', 'info');
         const code = await sendToQwen(firstPrompt);
         currentCode = extractCleanHTML(code);
       } else {
-        const cleanPrompt = extractPromptOnly(archClean);
-        log('Промпт шага ' + currentIteration + ' получен (' + cleanPrompt.length + ' симв.)', 'success');
-
-        const qwenPrompt = `Улучши игру. Только HTML. ${cleanPrompt}${mobileRequirement()}`;
+        log('Промпт шага ' + currentIteration + ' получен (' + promptFromArch.length + ' симв.)', 'success');
+        const qwenPrompt = `Улучши игру. Только HTML. ${promptFromArch}${mobileRequirement()}`;
         log('Шаг 2: Qwen пишет код...', 'info');
         const code = await sendToQwen(qwenPrompt);
         const newCode = extractCleanHTML(code);
 
         if (normalizeCode(newCode) === normalizeCode(currentCode)) {
           log('Код не изменился, просим переписать...', 'warn');
-          const code2 = await sendToQwen(`Перепиши игру с заметными изменениями. Только HTML. ${cleanPrompt}`);
+          const code2 = await sendToQwen(`Перепиши игру с заметными изменениями. Только HTML. ${promptFromArch}`);
           currentCode = extractCleanHTML(code2);
         } else {
           currentCode = newCode;
