@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity() {
 
     private var lastAnswerText: String = ""
     private var stableCount: Int = 0
+    private var previousQwenAnswer: String = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -161,6 +162,13 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             lastAnswerText = ""
             stableCount = 0
+
+            if (useLastBlock) {
+                target.evaluateJavascript(
+                    "(function(){var s=['[data-message-author-role=\"assistant\"]','.qwen-markdown','.markdown','.prose','.message-content'];var l='';for(const q of s){var b=document.querySelectorAll(q);if(b.length){var t=(b[b.length-1].innerText||b[b.length-1].textContent||'').trim();if(t.length>l.length)l=t;}}return l;})()"
+                ) { r -> previousQwenAnswer = decodeJsString(r) }
+            }
+
             val js = buildSendJs(prompt)
             target.evaluateJavascript(js) { result ->
                 log("send result: $result")
@@ -348,12 +356,16 @@ class MainActivity : AppCompatActivity() {
             val text = json?.optString("text", "") ?: ""
             val generating = json?.optBoolean("generating", false) ?: false
 
-            if (text.length > 40 && !generating && !text.contains("Думает") && !text.contains("Thinking")) {
+            val isOldQwen = useLastBlock && previousQwenAnswer.isNotEmpty() && text == previousQwenAnswer
+
+            if (text.length > 40 && !generating && !isOldQwen &&
+                !text.contains("Думает") && !text.contains("Thinking")) {
                 if (text == lastAnswerText) {
                     stableCount++
                     if (stableCount >= 4) {
                         lastAnswerText = ""
                         stableCount = 0
+                        if (useLastBlock) previousQwenAnswer = text
                         returnToUi(callbackId, text, "ok", callbackName)
                         return@evaluateJavascript
                     }
