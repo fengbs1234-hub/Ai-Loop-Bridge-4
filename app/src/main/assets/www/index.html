@@ -192,16 +192,57 @@ function updateCodeViewer(code) {
   codeStats.textContent = `${lines} строк | ${chars} символов`;
 }
 
-function cleanAnswer(text) {
+// Жёсткая очистка ответа архитектора от служебного текста Google AI
+function cleanArchitectAnswer(text) {
   if (!text) return '';
   let t = text.trim();
+
+  // Убрать блоки кода
   t = t.replace(/```[a-z]*\s*/gi, '').replace(/```/g, '');
-  t = t.replace(/^(вот|конечно|разумеется|хорошо)[^\n]*\n?/gi, '');
+
+  // Убрать частые служебные заголовки Google AI
+  t = t.replace(/^(google\s*ai|режим\s*ии|поиск|ии-режим)\s*:?\s*$/gim, '');
+
+  // Убрать вступления
+  t = t.replace(/^(вот|конечно|разумеется|хорошо|готово)[^\n]*\n?/gi, '');
+
+  // Убрать markdown-заголовки, списки, цитаты
   t = t.replace(/^#{1,6}\s*/gm, '');
-  t = t.replace(/^[-*]\s+/gm, '');
+  t = t.replace(/^[-*•]\s+/gm, '');
+  t = t.replace(/^>\s*/gm, '');
+
+  // Убрать HTML-теги, если случайно попали
   t = t.replace(/<[^>]+>/g, '');
+
+  // Убрать возможные метки в начале
+  t = t.replace(/^(промпт|тз|задание)\s*:\s*/i, '');
+
+  // Схлопнуть пустые строки
   t = t.replace(/\n{3,}/g, '\n\n').trim();
+
+  // Убрать строки, где только "архитектор" или "выступи в роли"
+  t = t.split('\n').filter(line => {
+    const l = line.trim().toLowerCase();
+    if (!l) return true;
+    if (l.includes('выступи в роли')) return false;
+    if (l.includes('ты — архитектор') || l.includes('ты - архитектор')) return false;
+    if (l === 'архитектор' || l === 'google ai') return false;
+    return true;
+  }).join('\n').trim();
+
   if (t.length > 1500) t = t.slice(0, 1500);
+  return t;
+}
+
+// Извлечь только содержательный промпт (если есть метка "Промпт:" / "ТЗ:")
+function extractPromptOnly(text) {
+  let t = cleanArchitectAnswer(text);
+  const m = t.match(/(?:промпт|тз|задание)\s*:\s*([\s\S]+)/i);
+  if (m && m[1].trim().length > 20) {
+    t = m[1].trim();
+  }
+  // Ещё раз убрать вступления, если появились после извлечения
+  t = t.replace(/^(вот|конечно|разумеется|хорошо)[^\n]*\n?/gi, '').trim();
   return t;
 }
 
@@ -331,27 +372,29 @@ async function startAutopilot() {
       let archPrompt;
       if (currentIteration === 1) {
         archPrompt = `Выступи в роли архитектора в агентской среде и напиши план на ${maxIterations} кругов и подробный промпт для первого шага. Контекст: ${userTask}. Без лишних слов.`;
+      } else {
+        const planStep = planSteps[currentIteration - 1] || `шаг ${currentIteration} плана`;
+        archPrompt = `Напиши подробный промпт для следующего пункта плана: ${planStep}. Без лишних слов.`;
+      }
 
-        const archRaw = await sendToArchitect(archPrompt);
-        const archClean = cleanAnswer(archRaw);
+      const archRaw = await sendToArchitect(archPrompt);
+      const archClean = cleanArchitectAnswer(archRaw);
+
+      if (currentIteration === 1) {
         planSteps = parsePlanSteps(archClean);
         log('План и промпт получены (' + archClean.length + ' симв.)', 'success');
         log('Шагов в плане: ' + planSteps.length, 'info');
 
-        // Первый промпт для Qwen: всё как раньше (контекст + промпт + платформа)
+        // Qwen получает первый промпт (без слов про архитектора и Google AI)
+        const firstPrompt = `${extractPromptOnly(archClean)}${mobileRequirement()}`;
         log('Шаг 2: Qwen пишет код...', 'info');
-        const firstPrompt = `Сделай игру по этому ТЗ: ${archClean}. Ответь ТОЛЬКО полным HTML-файлом с <!DOCTYPE html>...</html>, без пояснений.${mobileRequirement()}`;
         const code = await sendToQwen(firstPrompt);
         currentCode = extractCleanHTML(code);
       } else {
-        const planStep = planSteps[currentIteration - 1] || `шаг ${currentIteration} плана`;
-        archPrompt = `Напиши подробный промпт для следующего пункта плана: ${planStep}. Без лишних слов.`;
-
-        const archRaw = await sendToArchitect(archPrompt);
-        const cleanPrompt = cleanAnswer(archRaw);
+        // Qwen получает ТОЛЬКО чистый промпт, без приставок
+        const cleanPrompt = extractPromptOnly(archClean);
         log('Промпт шага ' + currentIteration + ' получен (' + cleanPrompt.length + ' симв.)', 'success');
 
-        // Qwen получает ТОЛЬКО чистый промпт от архитектора, без приставок
         log('Шаг 2: Qwen пишет код...', 'info');
         const code = await sendToQwen(cleanPrompt);
         const newCode = extractCleanHTML(code);
