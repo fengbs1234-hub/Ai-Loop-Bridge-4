@@ -81,6 +81,8 @@
       <button class="btn btn-view" onclick="showUi()">🤖 UI</button>
     </div>
 
+    <button class="btn btn-view" onclick="debugQwen()">🔍 Debug Qwen DOM</button>
+
     <div style="margin-top:15px;">
       <label>🎯 Контекст / Идея проекта</label>
       <textarea id="user-task" placeholder="Например: Сделай шахматы с хорошей графикой и доской..."></textarea>
@@ -383,6 +385,15 @@ function showQwen() {
 }
 function showUi() {
   if (window.AndroidBridge && window.AndroidBridge.showUi) window.AndroidBridge.showUi();
+}
+
+function debugQwen() {
+  if (window.AndroidBridge && window.AndroidBridge.debugQwenDom) {
+    window.AndroidBridge.debugQwenDom();
+    log('Запрошен дамп DOM Qwen (см. лог/консоль)', 'info');
+  } else {
+    log('debugQwenDom недоступен', 'error');
+  }
 }
 
 function extractCleanHTML(text) {
