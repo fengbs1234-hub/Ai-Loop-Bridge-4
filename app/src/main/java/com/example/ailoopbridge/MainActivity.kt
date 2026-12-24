@@ -241,16 +241,20 @@ class MainActivity : AppCompatActivity() {
         return """
             (function() {
                 const prompt = $quotedPrompt;
-                function isVisible(el) {
+                function isUsable(el) {
                     if (!el) return false;
                     const r = el.getBoundingClientRect();
-                    return r.width > 0 && r.height > 0;
+                    return r.width > 0 && r.height > 0 && !el.disabled;
                 }
+
+                try { window.scrollTo(0, document.body.scrollHeight); } catch (e) {}
+
                 const selectors = [
                     'textarea[name="q"]',
                     'input[name="q"]',
                     'textarea',
                     '[contenteditable="true"]',
+                    '[contenteditable]',
                     'div[role="textbox"]',
                     'input[type="text"]'
                 ];
@@ -258,9 +262,15 @@ class MainActivity : AppCompatActivity() {
                 for (const sel of selectors) {
                     const els = document.querySelectorAll(sel);
                     for (const el of els) {
-                        if (isVisible(el)) { input = el; break; }
+                        if (isUsable(el)) { input = el; break; }
                     }
                     if (input) break;
+                }
+                if (!input) {
+                    const all = document.querySelectorAll('[contenteditable], textarea');
+                    for (const el of all) {
+                        if (el && (el.offsetWidth > 0 || el.offsetHeight > 0)) { input = el; break; }
+                    }
                 }
                 if (!input) return 'no-input';
 
@@ -309,7 +319,7 @@ class MainActivity : AppCompatActivity() {
                             try {
                                 const els = root.querySelectorAll(sel);
                                 for (const el of els) {
-                                    if (isVisible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true') {
+                                    if (isUsable(el) && el.getAttribute('aria-disabled') !== 'true') {
                                         return el;
                                     }
                                 }
